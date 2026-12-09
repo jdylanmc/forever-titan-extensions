@@ -1,0 +1,21 @@
+{
+  "name": "forever-titan-extensions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Doctor's Titan Extensions for World of Warcraft: Forever",
+  "license": "MIT",
+  "repository": "github:jdylanmc/forever-titan-extensions",
+  "scripts": {
+    "changeset": "changeset",
+    "version": "changeset version && node scripts/build-changelog.mjs",
+    "changelog:build": "node scripts/build-changelog.mjs",
+    "changelog:check": "node scripts/build-changelog.mjs --check",
+    "catalog:check": "node scripts/build-consumables.mjs --check",
+    "test": "busted",
+    "test:compatibility": "node scripts/test-compatibility.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "lint": "luacheck ."
+  },
+  "devDependencies": { "@changesets/cli": "^3.0.3" },
+  "engines": { "node": ">=22" }
+}

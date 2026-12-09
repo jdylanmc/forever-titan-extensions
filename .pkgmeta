@@ -1,0 +1,25 @@
+package-as: DoctorsTitanExtensions
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - .changeset
+  - .github
+  - .gitattributes
+  - .gitignore
+  - .luacheckrc
+  - .tools
+  - .lua
+  - .luarocks
+  - .install
+  - README.md
+  - CHANGELOG.md
+  - docs
+  - node_modules
+  - package.json
+  - package-lock.json
+  - compatibility.json
+  - scripts
+  - spec

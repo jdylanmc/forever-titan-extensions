@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lua:
+    name: Lint and test (Lua)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: luajit-2.1
+      - uses: leafo/gh-actions-luarocks@v6
+      - name: Install tools
+        run: |
+          luarocks install busted
+          luarocks install luacheck
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Resolve coordinated compatibility candidate
+        id: peer
+        run: echo "ref=$(node -p "require('./compatibility.json').macroManager")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: jdylanmc/forever-macro-manager
+          ref: ${{ steps.peer.outputs.ref }}
+          path: .tools/macro-manager
+      - name: Lint
+        run: luacheck .
+      - name: Unit tests
+        env:
+          FMM_PEER_ROOT: ${{ github.workspace }}/.tools/macro-manager
+        run: busted
+
+  tooling:
+    name: Changelog and changesets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tooling tests
+        run: npm run test:scripts
+      - name: Changelog.lua matches CHANGELOG.md
+        run: npm run changelog:check
+      - name: Catalog matches pinned facts
+        run: npm run catalog:check
+      - name: Validate release package without publishing
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -d -u
+      - name: Retain candidate ZIP for in-game acceptance
+        uses: actions/upload-artifact@v7
+        with:
+          name: DoctorsTitanExtensions-${{ github.sha }}
+          path: .release/DoctorsTitanExtensions-*.zip
+          if-no-files-found: error
+          include-hidden-files: true
+      - name: Pull request has a changeset
+        if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
+        run: npx changeset status --since=origin/${{ github.base_ref }}

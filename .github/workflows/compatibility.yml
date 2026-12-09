@@ -1,0 +1,39 @@
+name: Coordinated candidate compatibility
+
+on:
+  workflow_dispatch:
+    inputs:
+      macro_manager_ref:
+        description: Exact Forever Macro Manager candidate SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: titan
+      - uses: actions/checkout@v7
+        with:
+          repository: jdylanmc/forever-macro-manager
+          ref: ${{ inputs.macro_manager_ref }}
+          path: macro-manager
+      - name: Record candidates
+        run: |
+          git -C titan rev-parse HEAD
+          git -C macro-manager rev-parse HEAD
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: luajit-2.1
+      - uses: leafo/gh-actions-luarocks@v6
+      - run: luarocks install busted
+      - name: Exercise new-only, updated Macro Manager-only and both load orders
+        working-directory: titan
+        env:
+          FMM_PEER_ROOT: ${{ github.workspace }}/macro-manager
+        run: busted
