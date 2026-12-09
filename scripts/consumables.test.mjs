@@ -6,6 +6,4 @@ test("the runtime consumable catalogue matches the pinned primary-source facts",
 		cwd: new URL("../", import.meta.url),
 		stdio: "pipe",
 	});
-
 });
-

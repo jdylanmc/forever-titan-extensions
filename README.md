@@ -74,6 +74,11 @@ Manager alone and both load orders as well as standalone operation. Publish that
 source candidate before running this new repository's pull-request checks.
 Update the pin if review changes the coordinated source candidate.
 
+For paired in-game acceptance, download the `DoctorsTitanExtensions-<commit>`
+and matching `ForeverMacroManager-<commit>` artifacts from each pull request's
+tooling job. Each artifact contains its addon ZIP; these builds do not create
+releases or upload to CurseForge.
+
 Changesets owns versions and CHANGELOG.md. Add a changeset for notable changes;
 `npm run version` also regenerates packaged Changelog.lua. The initial `0.0.0`
 is tooling-only and the release workflow rejects it. Pull requests lint, test,

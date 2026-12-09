@@ -54,6 +54,11 @@ test("pull requests check catalogs, changelog, packaging and exact coordinated c
   assert.match(workflow, /npm run catalog:check/);
   assert.match(workflow, /npm run changelog:check/);
   assert.match(workflow, /args: -d -u/);
+  assert.match(workflow, /uses: actions\/upload-artifact@v7/);
+  assert.match(workflow, /name: DoctorsTitanExtensions-\$\{\{ github.sha \}\}/);
+  assert.match(workflow, /path: \.release\/DoctorsTitanExtensions-\*\.zip/);
+  assert.match(workflow, /if-no-files-found: error/);
+  assert.match(workflow, /include-hidden-files: true/);
   assert.match(workflow, /FMM_PEER_ROOT:/);
   assert.match(workflow, /ref: \$\{\{ steps.peer.outputs.ref \}\}/);
   assert.match(JSON.parse(read("compatibility.json")).macroManager, /^[a-f0-9]{40}$/);
