@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: Doctor's Titan Extensions
+## Notes: Best Food, Best Water, Food Buffs and native spec swapping with optional equipment sets.
+## Author: Dylan McCurry
+## Version: @project-version@
+## X-Curse-Project-ID: 1864223
+## SavedVariables: DoctorsTitanExtensionsDB
+## SavedVariablesPerCharacter: DoctorsTitanExtensionsCharacterDB
+## OptionalDeps: Titan
+
+Runtime.lua
+ConsumableCatalog.lua
+SmartConsumables.lua
+FoodBuffCatalog.lua
+FoodBuffs.lua
+SpecGear.lua
+Settings.lua
+SmartTooltip.lua
+SpecGearBroker.lua
+TitanConsumables.lua
+Changelog.lua
