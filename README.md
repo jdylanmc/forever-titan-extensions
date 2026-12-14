@@ -1,12 +1,15 @@
 # Doctor's Titan Extensions
 
-Four independent Titan Panel entries for **World of Warcraft: Forever**:
+Five independent Titan Panel entries for **World of Warcraft: Forever**:
 
 - **Best Food** and **Best Water**: strongest eligible carried restoration,
   conjured-first or restoration-first priority, counts, combined-item policy,
   additional restorative-food choices and optional buff foods.
 - **Food Buffs**: selected foods in saved priority order, selected-food Well Fed
   timer, counts and optional prevention while buffed.
+- **Best Bandage**: strongest supported usable unlocked carried bandage at your
+  First Aid rank; independent enable switch, always-self or living-friendly-
+  target-otherwise-self mode, native item tooltip and `xN (Y)` counts.
 - **Spec Swapping**: toggle Primary/Secondary, then optionally equip the
   destination's native equipment set after confirmed activation. Mappings are
   per character. Manual talent changes never equip gear.
@@ -19,8 +22,8 @@ only Titan gets secure native consume targets.
 
 ## Use
 
-Open `/dte` for account-wide food/water preferences and character gear mappings.
-Click or drag a food/water helper from settings to a Blizzard action bar.
+Open `/dte` for account-wide food/water/bandage preferences and character gear mappings.
+Click or drag a consumable helper from settings to a Blizzard action bar.
 Right-click Food Buffs to select carried supported foods, reorder them and set
 buff protection. Show/hide/position entries in Titan's plugin/bar settings.
 Left-click consumes outside combat. Hide does not disable a helper.
@@ -29,36 +32,54 @@ Selection, cooldowns, range and target restrictions remain native checks.
 Combat never changes protected targets or macros; inventory updates wait until
 combat ends. Depleted/remembered items are display-only, never armed actions.
 Food Buffs fails closed when protected aura status is unreadable.
+Bandage target conditions resolve natively on the hardware click. Cooldown,
+Recently Bandaged and range failures never retry or choose another patient.
+See [catalogue, targeting, secure contract and native acceptance](docs/bandages.md).
+
+Secure targets track the whole native Titan frame outside combat. Their
+independent `FULLSCREEN_DIALOG` layer reserves those rectangles, including
+above lower-layer windows. Close overlapping windows or hide the entry when
+needed. Move entries through Titan's configuration, not drag gestures.
+Missing, hidden, overlapping or changed targets disarm; there is no insecure
+consume fallback. Other broker displays only provide status/settings.
 
 ## Moving from Forever Macro Manager
 
 Update Macro Manager **and** install this addon. Enable both once and log in
 on each character whose gear mappings you want to import. At login, after all
-enabled addons load their saved variables, missing food/water, buff and character
+enabled addons load their saved variables, missing food/water/bandage, buff and character
 gear tables are copied once. Existing Doctor's preferences win; imports are not
 shared references and later edits do not sync backwards. Legacy data is retained.
+Accounts that already imported food/water in v0.1.0 get a separate one-time
+bandage import: missing bandage settings, ownership records and the Shared
+helper identity are deep-copied without replacing existing Doctor's values.
+Conflicting ownership remains untouched for manual resolution.
 
 Disabled addons' saved-variable files cannot be read. If you initially ran this
 addon alone and changed its settings, enabling Macro Manager later will not
 overwrite those tables. Configure remaining preferences manually in `/dte`.
 No raw saved-variable file editing or automatic game installation is performed.
 
-Legacy `/fmm-best-food`, `/fmm-best-water`, `/fmm-spec-swap` and
+Legacy `/fmm-best-food`, `/fmm-best-water`, `/fmm-best-bandage`, `/fmm-spec-swap` and
 `/fmm-smart-tooltip` macro lines remain supported. Broker identities intentionally
 retain their old internal names so Titan can retain placement. Visible food/water
-labels use Doctor's branding.
+and bandage labels use Doctor's branding. The bandage broker retains
+`ForeverMacroManagerBandage` and its native Titan frame identity.
 
 Use the coordinated Macro Manager update: older versions still own the moved
 actions and are not a supported coinstalled pair. Updated Macro Manager never
-maintains food/water blocks, so it cannot erase their actions during migration.
+maintains food/water/bandage blocks, so it cannot erase their actions during migration.
 Without this addon it retains those macros unchanged, but their saved item
 actions do not dynamically refresh.
 
 Unchanged `#fmm-sc`/`#fmm-end` blocks are maintained by the owning addon only.
 User bytes, edited/copied blocks and ambiguous mixed-helper macros are preserved.
 Use one helper per macro. Unsaved native editor drafts defer maintenance; an
-item changed during a press may need a second press. Generic smart-tooltip macros,
-bandages, announcements, recruitment and the macro library stay in Macro Manager.
+item changed during a press may need a second press. Existing macro names,
+indices, action slots and bindings are not changed during migration. Generic
+smart-tooltip macros, announcements, recruitment and the editor/library stay
+in Macro Manager. Consumable helpers use this addon's shared tooltip provider;
+both addons attach just one hook set regardless of load order.
 
 ## Development and releases
 

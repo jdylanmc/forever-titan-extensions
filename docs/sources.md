@@ -9,3 +9,9 @@ The changelog generator originated in Forever Radial Bars (MIT), as recorded by
 the source repository. Catalog facts and per-item source hashes remain in
 `smart-consumables-catalogue.json`. Food buff and activation-spell provenance
 remain in `food-buffs.md` and `spec-gear.md`.
+
+Best Bandage's runtime, catalogue, generator and focused tests were ported from
+Forever Macro Manager at `61e309de0ccacb2057ee3c3956bb8b20eb51a78c` (MIT).
+Exact item/area hashes remain in `bandages-catalogue.json`; native API contracts,
+targeting and live-client acceptance limits remain in `bandages.md`. This
+migration changes ownership, not the pinned catalogue facts.

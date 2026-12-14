@@ -7,6 +7,8 @@ local entries = {
 		frameName = "TitanPanelForeverMacroManagerWaterButton" },
 	{ kind = "foodBuffs", name = "ForeverMacroManagerFoodBuffs", label = "Food Buffs",
 		frameName = "TitanPanelForeverMacroManagerFoodBuffsButton" },
+	{ kind = "bandage", name = "ForeverMacroManagerBandage", label = "Doctor's Best Bandage",
+		frameName = "TitanPanelForeverMacroManagerBandageButton" },
 }
 local root
 local events = CreateFrame("Frame")
@@ -36,6 +38,7 @@ end
 
 local function menu(entry, frame)
 	if entry.kind == "foodBuffs" then ns.ShowFoodBuffMenu(frame)
+	elseif entry.kind == "bandage" then ns.ShowBandageMenu(frame)
 	elseif entry.kind == "food" then ns.ShowFoodChoiceMenu(frame)
 	else ns.ShowBrokerMenu(frame) end
 end
@@ -78,6 +81,13 @@ local function tooltip(tip, entry)
 		if entry.kind == "food" then
 			tip:AddLine("Right-click: add or remove individual restorative foods, including buff foods.", 1, 1, 1, true)
 		end
+		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
+	end
+	if entry.kind == "bandage" then
+		local state = snapshot(entry)
+		tip:AddLine(state and state.targetMode == "TARGET" and "Target: living friendly target, otherwise self." or "Target: always self.", 1, 1, 1, true)
+		tip:AddLine("Strongest supported unlocked bandage; requires First Aid. Outside combat only.", 1, 1, 1, true)
+		tip:AddLine("Target is resolved natively on click. Cooldown, Recently Bandaged and range may reject use; no retry.", 1, 1, 1, true)
 		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
 	end
 	tip:AddLine("Titan left-click: consume outside combat. Right-click: settings.", 1, 1, 1, true)
@@ -205,6 +215,7 @@ local function disarm(entry)
 	if not button or not entry.bounds then return end
 	button:SetAttribute("type1", nil)
 	button:SetAttribute("item1", nil)
+	if entry.kind == "bandage" then button:SetAttribute("macrotext1", nil) end
 	if GameTooltip:GetOwner() == button then GameTooltip:Hide() end
 	button:Hide()
 	entry.bounds = nil
@@ -289,8 +300,13 @@ local function sync()
 			button:ClearAllPoints()
 			button:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", rect.left, rect.bottom)
 			button:SetSize(rect.width, rect.height)
-			button:SetAttribute("type1", not rect.blocked and "item" or nil)
-			button:SetAttribute("item1", not rect.blocked and ("item:" .. rect.id) or nil)
+			if entry.kind == "bandage" then
+				button:SetAttribute("type1", rect.action and "macro" or nil)
+				button:SetAttribute("macrotext1", rect.action)
+			else
+				button:SetAttribute("type1", not rect.blocked and "item" or nil)
+				button:SetAttribute("item1", not rect.blocked and ("item:" .. rect.id) or nil)
+			end
 			button:Show()
 			entry.bounds = rect
 		end
@@ -329,7 +345,7 @@ events:SetScript("OnEvent", function(_, event)
 	sync()
 	-- Titan creates existing broker frames in its login handler, which may run after ours.
 	if not tracking and not discoveryQueued and not InCombatLockdown()
-		and (entries[1].object or entries[2].object or entries[3].object)
+		and (entries[1].object or entries[2].object or entries[3].object or entries[4].object)
 		and (event == "ADDON_LOADED" or event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD") then
 		discoveryQueued = true
 		C_Timer.After(0, discover)

@@ -20,12 +20,38 @@ function ns.AnnouncementNotice(message)
 	DEFAULT_CHAT_FRAME:AddMessage("Doctor's Titan Extensions: " .. message)
 end
 
+local function importBandages(db, legacy)
+	if db.bandageImported or type(legacy) ~= "table" or type(legacy.smartConsumables) ~= "table" then return end
+	if type(db.smartConsumables) ~= "table" then db.smartConsumables = {} end
+	local target, source = db.smartConsumables, legacy.smartConsumables
+	-- Separate marker upgrades accounts that already imported food/water in v0.1.0.
+	for _, key in ipairs({ "bandageEnabled", "bandageTarget", "bandageIcon", "lastBandage", "lastBandageIcon" }) do
+		if target[key] == nil then target[key] = copy(source[key]) end
+	end
+	if type(target.records) ~= "table" then target.records = {} end
+	if type(source.records) == "table" then
+		for token, record in pairs(source.records) do
+			if type(record) == "table" and record.kind == "bandage" and target.records[token] == nil then
+				target.records[token] = copy(record)
+			end
+		end
+	end
+	if type(target.entries) ~= "table" then target.entries = {} end
+	if type(source.entries) == "table" and target.entries.bandage == nil then
+		local token = source.entries.bandage
+		local record = token and target.records[token]
+		if type(record) == "table" and record.kind == "bandage" then target.entries.bandage = copy(token) end
+	end
+	db.bandageImported = true
+end
+
 local function initialize()
 	if ns.Ready then return end
 	if type(DoctorsTitanExtensionsDB) ~= "table" then DoctorsTitanExtensionsDB = {} end
 	if type(DoctorsTitanExtensionsCharacterDB) ~= "table" then DoctorsTitanExtensionsCharacterDB = {} end
 	-- At login all enabled addons' SavedVariables have loaded, regardless of TOC order.
 	import(DoctorsTitanExtensionsDB, ForeverMacroManagerDB, { "smartConsumables", "foodBuffs" })
+	importBandages(DoctorsTitanExtensionsDB, ForeverMacroManagerDB)
 	import(DoctorsTitanExtensionsCharacterDB, ForeverMacroManagerCharacterDB, { "specGear" })
 	ns.Ready = true
 	ns.AnnouncementConfig = DoctorsTitanExtensionsDB

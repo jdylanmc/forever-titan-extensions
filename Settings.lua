@@ -8,6 +8,7 @@ function ns.ShowBrokerMenu(frame)
 		end)
 		root:CreateButton("Best Food — additional choices", function() ns.ShowFoodChoiceMenu(frame) end)
 		root:CreateButton("Food Buffs — selection and priority", function() ns.ShowFoodBuffMenu(frame) end)
+		root:CreateButton("Best Bandage — target and settings", function() ns.ShowBandageMenu(frame) end)
 		root:CreateButton("Spec Swapping — optional gear", function() ns.ShowSpecGearMenu(frame) end)
 	end)
 end
@@ -79,13 +80,21 @@ function ns.CreateSettings(parent, prefix)
 		{ "MACRO", "Custom: native macro picker choice" } }
 	dropdown("foodIcon", "Food macro icon", icons)
 	dropdown("waterIcon", "Water macro icon", icons)
+	label("Best Bandage — independent of food/water, outside combat only")
+	check("bandageEnabled", "Enable Best Bandage")
+	dropdown("bandageTarget", "Bandage target (native conditions at click)", {
+		{ "SELF", "Always self" }, { "TARGET", "Living friendly target, otherwise self" },
+	})
+	dropdown("bandageIcon", "Bandage macro icon", icons)
+	label("Highest supported total healing at your First Aid rank; unlocked carried units only.\n"
+		.. "Native cooldown, Recently Bandaged and range checks never retry or choose another patient.")
 	label("Click or drag a helper onto a Blizzard action bar. Uses Shared macros only.\n"
 		.. "For custom icons, choose an icon in the native /macro editor. Existing /fmm-best-food,\n"
-		.. "/fmm-best-water and /fmm-smart-tooltip markers remain supported. Do not edit #fmm-sc/#fmm-end blocks.\n"
+		.. "/fmm-best-water, /fmm-best-bandage and /fmm-smart-tooltip markers remain supported. Do not edit #fmm-sc/#fmm-end blocks.\n"
 		.. "Only unchanged owned actions are maintained; user text and edited/copied blocks are preserved.\n"
 		.. "Combat and unsaved native editor work defer maintenance. Changed selections may require a second press.")
-	for _, kind in ipairs({ "food", "water" }) do
-		local control = button(kind, kind == "food" and "Best Food — click/drag" or "Best Water — click/drag",
+	for _, kind in ipairs({ "food", "water", "bandage" }) do
+		local control = button(kind, "Best " .. (kind == "food" and "Food" or (kind == "water" and "Water" or "Bandage")) .. " — click/drag",
 			function() ns.PickupSmartConsumable(kind) end)
 		control:RegisterForDrag("LeftButton")
 		control:SetScript("OnDragStart", function() ns.PickupSmartConsumable(kind) end)
@@ -118,7 +127,7 @@ function ns.CreateSettings(parent, prefix)
 		gearControls[index] = control
 	end
 	local gearStatus = label("")
-	label("Titan: show, hide and position the four independent entries in Titan's plugin/bar settings.\n"
+	label("Titan: show, hide and position the five independent entries in Titan's plugin/bar settings.\n"
 		.. "Left-click a consumable entry outside combat to consume; right-click for settings.\n"
 		.. "Other broker displays offer consumable status/settings, not consumption. /dte opens this page.")
 	function panel:Refresh()

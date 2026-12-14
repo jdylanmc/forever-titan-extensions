@@ -14,13 +14,63 @@ end
 
 describe("coordinated Macro Manager transition", function()
 	for _, order in ipairs({ "new-first", "old-first" }) do
+		it("upgrades a previous import without renaming or moving owned bandage macros: " .. order, function()
+			local world = Packages.new({ legacyImported = true, smartConsumables = {
+				foodPriority = "RESTORATION", records = {}, entries = {}, nextToken = 2,
+			} })
+			legacy(world)
+			local fragment = "\r\n#fmm-sc:42\r\n/use [@target,help,nodead,nocombat][@player,nocombat] item:1251\r\n#fmm-end:42"
+			local source = world.env.ForeverMacroManagerDB.smartConsumables
+			source.bandageEnabled, source.bandageTarget, source.bandageIcon = true, "TARGET", "MACRO"
+			source.lastBandage, source.lastBandageIcon = 1251, 101251
+			source.records = { ["42"] = { kind = "bandage", fragment = fragment, separator = "\r\n",
+				action = "/use [@target,help,nodead,nocombat][@player,nocombat] item:1251",
+				extension = { preserved = true } } }
+			source.entries = { bandage = "42" }
+			world.account[3].body = "/fmm-smart-tooltip\r\n/fmm-best-bandage" .. fragment .. "\r\n/say user"
+			local original = world.account[3].body
+			local button = world:actionButton(3)
+			local new, old
+			if order == "new-first" then
+				new = world:loadPackage(".", "DoctorsTitanExtensions")
+				old = world:loadPackage(peer, "ForeverMacroManager")
+			else
+				old = world:loadPackage(peer, "ForeverMacroManager")
+				new = world:loadPackage(".", "DoctorsTitanExtensions")
+			end
+			world:login()
+			local db = world.env.DoctorsTitanExtensionsDB
+			assert.is_true(db.bandageImported)
+			assert.equals("TARGET", db.smartConsumables.bandageTarget)
+			assert.equals("MACRO", db.smartConsumables.bandageIcon)
+			assert.equals("42", db.smartConsumables.entries.bandage)
+			assert.equals(1251, db.smartConsumables.lastBandage)
+			assert.equals(original, world.account[3].body)
+			assert.is_nil(world.writes[3])
+			assert.equals("Bandage", world.account[3].name)
+			assert.equals(3, button.action)
+			assert.equals(777, button.icon:GetTexture())
+			assert.is_nil(old.RefreshSmartConsumables)
+			db.smartConsumables.records["42"].extension.preserved = false
+			assert.is_true(source.records["42"].extension.preserved)
+			new.SetSmartConsumableSetting("bandageEnabled", false)
+			assert.is_nil(world.account[3].body:find("/use", 1, true))
+			assert.matches("/say user$", world.account[3].body)
+			assert.is_true(source.bandageEnabled)
+			assert.equals(fragment, source.records["42"].fragment)
+		end)
+
 		it("imports and gives each action/hook/broker one owner: " .. order, function()
 			local world = Packages.new()
 			legacy(world)
 			local food, bandage, generic = world:actionButton(1), world:actionButton(3), world:actionButton(4)
 			local new, old
 			if order == "new-first" then
+				local account, character = world.env.ForeverMacroManagerDB, world.env.ForeverMacroManagerCharacterDB
+				world.env.ForeverMacroManagerDB, world.env.ForeverMacroManagerCharacterDB = nil, nil
 				new = world:loadPackage(".", "DoctorsTitanExtensions")
+				assert.is_nil(world.env.DoctorsTitanExtensionsDB)
+				world.env.ForeverMacroManagerDB, world.env.ForeverMacroManagerCharacterDB = account, character
 				old = world:loadPackage(peer, "ForeverMacroManager")
 			else
 				old = world:loadPackage(peer, "ForeverMacroManager")
@@ -45,7 +95,8 @@ describe("coordinated Macro Manager transition", function()
 			end
 			assert.matches("/say preserved$", world.account[1].body)
 			assert.equals(new.RefreshSmartConsumables, world.env.SlashCmdList.FOREVERMACROMANAGERBESTFOOD)
-			assert.equals(old.RefreshSmartConsumables, world.env.SlashCmdList.FOREVERMACROMANAGERBESTBANDAGE)
+			assert.equals(new.RefreshSmartConsumables, world.env.SlashCmdList.FOREVERMACROMANAGERBESTBANDAGE)
+			assert.is_nil(old.RefreshSmartConsumables)
 			assert.equals(new.ToggleSpecGear, world.env.SlashCmdList.FOREVERMACROMANAGERSPECSWAP)
 			assert.is_nil(old.ToggleSpecGear)
 			assert.is_nil(old.InitializeFoodBuffs)
@@ -59,7 +110,7 @@ describe("coordinated Macro Manager transition", function()
 			assert.equals("4", generic.Count:GetText())
 			new.SetSmartConsumableSetting("foodIcon", "MACRO")
 			assert.equals(777, food.icon:GetTexture())
-			old.SetSmartConsumableSetting("bandageIcon", "MACRO")
+			new.SetSmartConsumableSetting("bandageIcon", "MACRO")
 			assert.equals(777, bandage.icon:GetTexture())
 			local count = 0
 			for _ in pairs(world.objects) do count = count + 1 end
@@ -96,17 +147,18 @@ describe("coordinated Macro Manager transition", function()
 	it("leaves moved macros and settings intact with updated Macro Manager alone", function()
 		local world = Packages.new()
 		legacy(world)
-		local food, water = world.account[1].body, world.account[2].body
+		local food, water, bandage = world.account[1].body, world.account[2].body, world.account[3].body
 		local old = world:loadPackage(peer, "ForeverMacroManager")
 		world:login()
 		assert.equals(food, world.account[1].body); assert.equals(water, world.account[2].body)
 		assert.is_nil(world.writes[1]); assert.is_nil(world.writes[2])
-		assert.equals(1, world.writes[3])
-		assert.is_nil(old.SmartConsumableSnapshot("food"))
+		assert.is_nil(world.writes[3])
+		assert.equals(bandage, world.account[3].body)
+		assert.is_nil(old.SmartConsumableSnapshot)
 		assert.is_nil(world.env.DoctorsTitanExtensionsDB)
 		assert.equals(7, world.env.ForeverMacroManagerCharacterDB.specGear[2])
 		assert.is_nil(world.objects.ForeverMacroManagerFood)
-		assert.is_truthy(world.objects.ForeverMacroManagerBandage)
+		assert.is_nil(world.objects.ForeverMacroManagerBandage)
 	end)
 
 	it("does not overwrite existing Doctor's tables or reimport after a persisted reload", function()
@@ -127,5 +179,35 @@ describe("coordinated Macro Manager transition", function()
 		reload:loadPackage(peer, "ForeverMacroManager")
 		reload:login()
 		assert.same({ 249870 }, reload.env.DoctorsTitanExtensionsDB.foodBuffs.selected)
+	end)
+
+	it("preserves existing bandage settings, conflicting ownership and edited bytes on import", function()
+		local world = Packages.new({ legacyImported = true, smartConsumables = {
+			bandageEnabled = false, bandageTarget = "SELF", bandageIcon = "AUTO",
+			records = { ["42"] = { kind = "food", fragment = "user record" } }, entries = {},
+		} })
+		legacy(world)
+		local source = world.env.ForeverMacroManagerDB.smartConsumables
+		source.bandageEnabled, source.bandageTarget = true, "TARGET"
+		source.records = { ["42"] = { kind = "bandage", fragment = "legacy record" } }
+		source.entries = { bandage = "42" }
+		world.account[3].body = "/fmm-best-bandage\n#fmm-sc:42\n/use item:1251\n#fmm-end:42\n/say edited"
+		local original = world.account[3].body
+		world:loadPackage(peer, "ForeverMacroManager")
+		world:loadPackage(".", "DoctorsTitanExtensions")
+		world:login()
+		local db = world.env.DoctorsTitanExtensionsDB
+		assert.is_false(db.smartConsumables.bandageEnabled)
+		assert.equals("SELF", db.smartConsumables.bandageTarget)
+		assert.equals("AUTO", db.smartConsumables.bandageIcon)
+		assert.equals("user record", db.smartConsumables.records["42"].fragment)
+		assert.is_nil(db.smartConsumables.entries.bandage)
+		assert.equals(original, world.account[3].body)
+		assert.is_nil(world.writes[3])
+		local reload = Packages.new(db)
+		legacy(reload)
+		reload:loadPackage(".", "DoctorsTitanExtensions")
+		reload:login()
+		assert.is_false(reload.env.DoctorsTitanExtensionsDB.smartConsumables.bandageEnabled)
 	end)
 end)

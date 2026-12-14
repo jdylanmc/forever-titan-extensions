@@ -170,6 +170,70 @@ local function setup(withTitan, withLibrary, saved)
 	return world
 end
 
+describe("Titan Best Bandage", function()
+	it("arms the preserved broker identity with native target conditions and actionless right-click", function()
+		local world = setup(false)
+		world:titan("bandage")
+		assert.equals("Doctor's Best Bandage", world:object("bandage").label)
+		local button = world:button("bandage")
+		assert.equals(button.nativeClick, button.scripts.OnClick)
+		assert.equals("macro", button.attributes.type1)
+		assert.equals("/use [@player,nocombat] item:14530", button.attributes.macrotext1)
+		assert.equals("x4 (9)", world:object("bandage").text)
+		world:click("bandage", "RightButton")
+		assert.is_true(world.bandageMenu)
+		assert.is_nil(world.usedMacro)
+		world:click("bandage")
+		assert.equals("/use [@player,nocombat] item:14530", world.usedMacro)
+	end)
+
+	it("disarms a changed target mode before dispatch and rearms on the next tick", function()
+		local world = setup(false)
+		world:titan("bandage")
+		world.items.bandage.action = "/use [@target,help,nodead,nocombat][@player,nocombat] item:14530"
+		world:click("bandage")
+		assert.is_nil(world.usedMacro)
+		assert.is_nil(world:button("bandage").attributes.macrotext1)
+		world:tick()
+		world:click("bandage")
+		assert.equals(world.items.bandage.action, world.usedMacro)
+	end)
+
+	it("hides in combat without protected changes and rearms current selection afterwards", function()
+		local world = setup(false)
+		world:titan("bandage")
+		local mutations = world.mutations
+		world.combat = true
+		world:event("PLAYER_REGEN_DISABLED")
+		world.items.bandage.id = 1251
+		world.items.bandage.action = "/use [@player,nocombat] item:1251"
+		world:tick()
+		world:click("bandage")
+		assert.is_nil(world.usedMacro)
+		assert.equals(mutations, world.mutations)
+		assert.equals("pending (combat)", world:object("bandage").text)
+		world.combat = false
+		world:event("PLAYER_REGEN_ENABLED")
+		world:click("bandage")
+		assert.equals("/use [@player,nocombat] item:1251", world.usedMacro)
+	end)
+
+	it("rejects depleted, hidden and overlapping targets before dispatch", function()
+		for _, change in ipairs({
+			function(world) world.items.bandage.count = 0 end,
+			function(world) world.titanFrames.bandage:Hide() end,
+			function(world) world:titan("food").left = world.titanFrames.bandage.left end,
+		}) do
+			local world = setup(false)
+			world:titan("bandage")
+			change(world)
+			world:click("bandage")
+			assert.is_nil(world.usedMacro)
+			assert.is_nil(world:button("bandage").attributes.macrotext1)
+		end
+	end)
+end)
+
 local function managedFood(world)
 	world.env.GetNumMacros = function() return 0, 0 end
 	world.env.C_Item.GetItemInfoInstant = function(id)
