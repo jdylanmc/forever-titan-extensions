@@ -54,6 +54,10 @@ Accounts that already imported food/water in v0.1.0 get a separate one-time
 bandage import: missing bandage settings, ownership records and the Shared
 helper identity are deep-copied without replacing existing Doctor's values.
 Conflicting ownership remains untouched for manual resolution.
+When v0.1.0 already copied an older bandage record, the upgrade reconciles it
+only against a uniquely verified current legacy generated block directly after
+one bandage helper. Edited records/blocks, copied identities and mixed helpers
+remain unchanged, including on disable; their warnings require manual resolution.
 
 Disabled addons' saved-variable files cannot be read. If you initially ran this
 addon alone and changed its settings, enabling Macro Manager later will not

@@ -1099,13 +1099,19 @@ describe("managed Smart Consumables", function()
 		assert.is_truthy(world:state():find("Item data query failed", 1, true))
 	end)
 
-	it("cleans an existing owned action if an edit introduces ambiguous helpers", function()
+	it("preserves existing ownership if an edit introduces ambiguous helpers, including on disable", function()
 		local world = setup({ "/fmm-best-food" })
 		world:carry({ 117 })
 		world:refresh()
 		world:macro(1).body = world:macro(1).body .. "\n/fmm-best-water"
+		local body, edits = world:macro(1).body, #world.edits
+		local token = body:match("#fmm%-sc:(%d+)")
+		local record = world.config.records[token]
 		world:setting("enabled", false)
-		assert.is_nil(world:action(1))
+		assert.equals(body, world:macro(1).body)
+		assert.equals(edits, #world.edits)
+		assert.equals(record, world.config.records[token])
+		assert.equals("117", world:action(1))
 		assert.is_truthy(world:state():find("only one food/water", 1, true))
 	end)
 

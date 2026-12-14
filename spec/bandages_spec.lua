@@ -134,6 +134,21 @@ local function setup(bodies, fullPackage, savedConfig)
 end
 
 describe("managed Best Bandage", function()
+	it("preserves an owned mixed-helper block and record in standalone operation and on disable", function()
+		local action = "/use [@player,nocombat] item:1251"
+		local record = { kind = "bandage", action = action, separator = "\n",
+			fragment = "\n#fmm-sc:42\n" .. action .. "\n#fmm-end:42" }
+		local original = "/fmm-best-bandage" .. record.fragment .. "\n/fmm-best-water\n/say user"
+		local world = setup({ original }, false, { smartConsumables = { records = { ["42"] = record } } })
+		world:carry({ 14530 })
+		world:refresh()
+		world.namespace.SetSmartConsumableSetting("bandageEnabled", false)
+		assert.equals(original, world:macro(1).body)
+		assert.same({}, world.edits)
+		assert.equals(record, world.config.records["42"])
+		assert.matches("Use only one food/water/bandage helper", world:state())
+	end)
+
 	it("normalizes invalid settings without accepting unknown values", function()
 		local world = setup({}, false, { smartConsumables = {
 			bandageEnabled = "false", bandageTarget = "HOSTILE", bandageIcon = "ITEM",

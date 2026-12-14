@@ -390,6 +390,35 @@ local function recoverRecord(entry, marker, token)
 	return { kind = marker.kind, fragment = owned, separator = separator, action = action }
 end
 
+local function canonicalBandageRecord(token, record)
+	return type(record) == "table" and record.kind == "bandage"
+		and (record.separator == "\n" or record.separator == "\r\n")
+		and (record.action == nil or (type(record.action) == "string" and validAction("bandage", record.action)))
+		and record.fragment == fragment(token, record.action, record.separator)
+end
+
+function ns.CanReconcileLegacyBandageRecord(token, previous, current)
+	if type(token) ~= "string" or not token:match("^[1-9]%d*$")
+		or not canonicalBandageRecord(token, previous) or not canonicalBandageRecord(token, current) then return false end
+	local readable, entries, counts = pcall(macros)
+	if not readable or counts[token] ~= 1 then return false end
+	local observed = 0
+	for _, entry in ipairs(entries) do
+		if entry.observed[token] then observed = observed + 1 end
+	end
+	if observed ~= 1 then return false end
+	for _, entry in ipairs(entries) do
+		if #entry.tokens == 1 and entry.tokens[1] == token then
+			if entry.malformed or #entry.markers ~= 1 or entry.markers[1].kind ~= "bandage"
+				or #entry.endings ~= 1 or entry.endings[1] ~= token then return false end
+			local actual = recoverRecord(entry, entry.markers[1], token)
+			return actual ~= nil and actual.fragment == current.fragment
+				and actual.action == current.action and actual.separator == current.separator
+		end
+	end
+	return false
+end
+
 local function newToken(reserved)
 	repeat
 		config.nextToken = math.floor(config.nextToken) + 1
@@ -400,12 +429,14 @@ local function newToken(reserved)
 end
 
 local function plan(entry, counts, reserved)
+	if #entry.markers > 1 then
+		return nil, "Use only one food/water/bandage helper per macro; mixed-helper ownership and bytes preserved."
+	end
 	local marker = #entry.markers == 1 and entry.markers[1] or nil
 	-- Both addons reserve all tokens, but only the owner may maintain a block.
 	for _, helper in ipairs(entry.markers) do
 		if not ownedKinds[helper.kind] then return end
 	end
-	local markerProblem = #entry.markers > 1 and "Use only one food/water/bandage helper per macro." or nil
 	if entry.malformed or #entry.endings ~= #entry.tokens
 		or (#entry.tokens == 1 and entry.endings[1] ~= entry.tokens[1]) then
 		return nil, "Malformed or orphan ownership delimiter; preserved macro requires manual block removal."
@@ -437,7 +468,7 @@ local function plan(entry, counts, reserved)
 		end
 		separator = record.separator
 	end
-	if not marker and not record then return nil, markerProblem end
+	if not marker and not record then return end
 	local action
 	if marker and enabled(marker.kind) and selected[marker.kind] then
 		local id = selected[marker.kind].id
@@ -455,7 +486,7 @@ local function plan(entry, counts, reserved)
 	if #updated > 255 then return nil, "Not enough space: generated block would exceed 255 bytes." end
 	return { body = updated, token = token, record = marker and {
 		kind = marker.kind, fragment = replacement, separator = separator, action = action,
-	} or nil }, markerProblem
+	} or nil }
 end
 
 local function write(entry, change)

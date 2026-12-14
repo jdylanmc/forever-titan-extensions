@@ -15,3 +15,8 @@ Forever Macro Manager at `61e309de0ccacb2057ee3c3956bb8b20eb51a78c` (MIT).
 Exact item/area hashes remain in `bandages-catalogue.json`; native API contracts,
 targeting and live-client acceptance limits remain in `bandages.md`. This
 migration changes ownership, not the pinned catalogue facts.
+
+`spec/support/v010_runtime.lua` is the exact `Runtime.lua` importer from
+`929f605e3194ca434f11cf0abeaff305cd8f911a` (v0.1.0, MIT). Regression tests run
+that saved-variable import with downstream initialization stubbed, advance the
+legacy owner's bandage record, then upgrade in both addon load orders.
