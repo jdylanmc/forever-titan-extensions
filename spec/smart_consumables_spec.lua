@@ -199,6 +199,51 @@ describe("managed Smart Consumables", function()
 	for _, example in ipairs({
 		{ kind = "food", id = 117 }, { kind = "water", id = 159 },
 	}) do
+		it("discards persisted and reread " .. example.kind .. " placeholder artwork", function()
+			local key = example.kind == "food" and "lastFood" or "lastWater"
+			for _, icon in ipairs({
+				134400, "134400", "INV_Misc_QuestionMark",
+				"Interface\\Icons\\INV_Misc_QuestionMark", "interface\\icons\\inv_misc_questionmark.blp",
+			}) do
+				for _, response in ipairs({
+					function() return nil end, function() error("cold artwork") end,
+				}) do
+					local world = setup({}, false, { smartConsumables = { [key] = example.id, [key .. "Icon"] = icon } })
+					assert.is_nil(world.config[key .. "Icon"])
+					world.env.C_Item.GetItemIconByID = response
+					-- Also exercise cache reads after initialization, without a new item selection.
+					world.config[key .. "Icon"] = icon
+					local state = world.namespace.SmartConsumableSnapshot(example.kind)
+					assert.equals(example.id, state.displayId)
+					assert.equals(example.kind == "food" and 133970 or 134400, state.displayIcon)
+					assert.is_nil(world.config[key .. "Icon"])
+					assert.is_nil(state.id)
+					assert.same({ 0, 0 }, { state.count, state.totalCount })
+					world:carry({ example.id })
+					world.config[key .. "Icon"] = icon
+					world:refresh()
+					assert.is_nil(world.config[key .. "Icon"])
+					assert.equals(example.id, world.namespace.SmartConsumableSnapshot(example.kind).id)
+				end
+			end
+		end)
+
+		it("preserves persisted matching real " .. example.kind .. " artwork on cold lookup", function()
+			local key = example.kind == "food" and "lastFood" or "lastWater"
+			for _, response in ipairs({
+				function() return nil end, function() error("cold artwork") end,
+			}) do
+				local world = setup({}, false, { smartConsumables = {
+					[key] = example.id, [key .. "Icon"] = example.id + 100000,
+				} })
+				world.env.C_Item.GetItemIconByID = response
+				assert.equals(example.id + 100000, world.namespace.SmartConsumableSnapshot(example.kind).displayIcon)
+				world:carry({ example.id })
+				world:refresh()
+				assert.equals(example.id + 100000, world.namespace.SmartConsumableSnapshot(example.kind).displayIcon)
+			end
+		end)
+
 		it("retains matching real " .. example.kind .. " artwork through unreadable native icon responses", function()
 			local world = setup({})
 			world:carry({ example.id })

@@ -55,20 +55,30 @@ local function extraFood(id)
 	return false
 end
 
+local function positiveInteger(value)
+	return number(value) and value > 0 and value < math.huge and value % 1 == 0
+end
+
 local function validIcon(icon)
-	return number(icon) and icon > 0 and icon < math.huge and icon % 1 == 0
+	return positiveInteger(icon) and icon ~= QUESTION_MARK
+end
+
+local function cachedIcon(key)
+	local icon = config[key .. "Icon"]
+	if validIcon(icon) then return icon end
+	config[key .. "Icon"] = nil
 end
 
 local function nativeIcon(id)
 	local ok, icon = pcall(C_Item.GetItemIconByID, id)
-	if ok and validIcon(icon) and icon ~= QUESTION_MARK then return icon end
+	if ok and validIcon(icon) then return icon end
 end
 
 local function displayIcon(kind, id)
 	local key = memoryKeys[kind]
 	local icon = id and nativeIcon(id)
 	if icon and config[key] == id then config[key .. "Icon"] = icon end
-	return icon or (id and config[key] == id and config[key .. "Icon"])
+	return icon or (id and config[key] == id and cachedIcon(key))
 		or (kind == "food" and FOOD_ICON or QUESTION_MARK)
 end
 
@@ -82,7 +92,7 @@ local function remember(kind, item)
 	local key = memoryKeys[kind]
 	if config[key] ~= item.id then config[key .. "Icon"] = nil end
 	config[key] = item.id
-	config[key .. "Icon"] = nativeIcon(item.id) or config[key .. "Icon"]
+	config[key .. "Icon"] = nativeIcon(item.id) or cachedIcon(key)
 end
 
 local function notice(message)
@@ -122,7 +132,7 @@ function ns.InitializeSmartConsumables()
 	config.extraFoods = foods
 	for kind, key in pairs(memoryKeys) do
 		local id = config[key]
-		local valid = validIcon(id) and ((kind == "bandage" and ns.BANDAGES and ns.BANDAGES[id])
+		local valid = positiveInteger(id) and ((kind == "bandage" and ns.BANDAGES and ns.BANDAGES[id])
 			or (kind ~= "bandage" and ns.CONSUMABLES[id]
 				and ns.CONSUMABLES[id][kind == "food" and "health" or "mana"] > 0))
 		if not valid then config[key] = nil end

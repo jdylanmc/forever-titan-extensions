@@ -369,6 +369,33 @@ local function menuRoot()
 end
 
 describe("Titan Smart Food Buffs", function()
+	it("uses food and mage-water fallbacks for saved placeholders without reviving consume actions", function()
+		for _, response in ipairs({
+			function() return nil end, function() error("cold artwork") end,
+		}) do
+			local world = setup(false, false, { smartConsumables = {
+				lastFood = 117, lastFoodIcon = 134400, lastWater = 159, lastWaterIcon = 134400,
+			} })
+			world.env.C_Item.GetItemIconByID = response
+			managedFood(world)
+			world:library(true)
+			world:event("PLAYER_LOGIN")
+			assert.equals(133970, world:object("food").icon)
+			assert.equals("Interface\\Icons\\INV_Drink_18", world:object("water").icon)
+			for _, kind in ipairs({ "food", "water" }) do
+				world:titan(kind)
+				world:click(kind)
+				assert.is_nil(world.used)
+			end
+			world:buffFoods({ [117] = 2, [159] = 5 })
+			world.namespace.RefreshSmartConsumables()
+			for _, example in ipairs({ { kind = "food", id = 117 }, { kind = "water", id = 159 } }) do
+				world:click(example.kind)
+				assert.equals("item:" .. example.id, world.used)
+			end
+		end
+	end)
+
 	it("reads carried stock before first registration instead of waiting for a deferred inventory pass", function()
 		local world = setup(false, false)
 		managedFood(world)
