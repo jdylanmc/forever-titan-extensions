@@ -94,16 +94,15 @@ local function showTooltip(button, entry)
 	GameTooltip:Show()
 end
 
-local function project(entry)
-	if not entry.object then return end
-	local item, status = selection(entry)
+local function display(entry, immediate)
+	local item, status = selection(entry, immediate)
 	local state = item or snapshot(entry)
 	local icon = state and state.displayIcon
 	if not icon and item then
 		local ok, native = pcall(C_Item.GetItemIconByID, item.id)
 		if ok then icon = native end
 	end
-	entry.object.icon = number(icon) and icon > 0 and icon % 1 == 0 and icon or ICON
+	icon = number(icon) and icon > 0 and icon % 1 == 0 and icon or ICON
 	local text = item and ("x" .. item.count .. " (" .. item.totalCount .. ")") or status
 	if status == "none" then text = "x0" end
 	if state and state.smartBuff then
@@ -112,7 +111,12 @@ local function project(entry)
 		end
 		text = text .. " [" .. buffText(state) .. " x" .. state.buffCount .. "]"
 	end
-	entry.object.text = text
+	return icon, text
+end
+
+local function project(entry)
+	if not entry.object then return end
+	entry.object.icon, entry.object.text = display(entry)
 end
 
 local function geometry(entry)
@@ -180,8 +184,10 @@ local function register()
 	if not library then return end
 	for _, entry in ipairs(entries) do
 		if not entry.object then
+			-- Titan copies the initial icon while its change callbacks are still gated.
+			local icon, text = display(entry, true)
 			entry.object = library:GetDataObjectByName(entry.name) or library:NewDataObject(entry.name, {
-				type = "data source", label = entry.label, text = "none", icon = ICON,
+				type = "data source", label = entry.label, text = text, icon = icon,
 				OnClick = function(frame, mouse)
 					if mouse == "RightButton" then menu(entry, frame)
 					elseif mouse == "LeftButton" then

@@ -8,7 +8,7 @@ local function setup(withTitan, withLibrary, saved)
 	local listeners = {}
 	env.DoctorsTitanExtensionsDB = saved or {}
 	world.bags, world.counts, world.auras = { [0] = {} }, {}, {}
-	world.objects, world.titanFrames = {}, {}
+	world.objects, world.titanFrames, world.titanIcons = {}, {}, {}
 	world.items = {
 		food = { enabled = true, id = 117, name = "Tough Jerky", count = 2, totalCount = 12 },
 		water = { enabled = true, id = 159, name = "Refreshing Spring Water", count = 25, totalCount = 40 },
@@ -48,8 +48,21 @@ local function setup(withTitan, withLibrary, saved)
 	function broker:GetDataObjectByName(key) return world.objects[key] end
 	function broker:NewDataObject(key, value)
 		assert.is_nil(world.objects[key])
-		world.objects[key] = value
-		return value
+		-- Model Titan's creation-time icon copy and pre-ready callback gate,
+		-- with LDB's changed-value-only notifications (not native execution).
+		world.titanIcons[key] = value.icon
+		local object = setmetatable({}, {
+			__index = value,
+			__newindex = function(_, attribute, nextValue)
+				local previous = value[attribute]
+				value[attribute] = nextValue
+				if attribute == "icon" and previous ~= nextValue and world.titanReady then
+					world.titanIcons[key] = nextValue
+				end
+			end,
+		})
+		world.objects[key] = object
+		return object
 	end
 	function world:library(available)
 		env.LibStub = available and function() return broker end or nil
@@ -124,6 +137,7 @@ local function setup(withTitan, withLibrary, saved)
 	world:load("TitanConsumables.lua")
 	world.titanEvents = world.frames[#world.frames]
 	world:event("PLAYER_LOGIN")
+	world.titanReady = true
 	function world:changed()
 		for _, listener in ipairs(listeners) do listener() end
 	end
@@ -172,6 +186,22 @@ local function setup(withTitan, withLibrary, saved)
 	if withTitan ~= false then world:titan("food"); world:titan("water") end
 	return world
 end
+
+describe("Titan consumable startup icons", function()
+	it("seeds Titan's creation-time copy before callbacks are ready, without a bag event", function()
+		local world = setup(false)
+		for _, kind in ipairs({ "food", "water", "bandage" }) do
+			local key = "ForeverMacroManager" .. kind:gsub("^%l", string.upper)
+			assert.equals(world.items[kind].id + 100000, world.titanIcons[key])
+		end
+		-- Reassigning the same LDB value after readiness emits no callback.
+		world:event("PLAYER_ENTERING_WORLD")
+		assert.equals(100159, world.titanIcons.ForeverMacroManagerWater)
+		world.items.water.id = 8079
+		world:changed()
+		assert.equals(108079, world.titanIcons.ForeverMacroManagerWater)
+	end)
+end)
 
 describe("Titan Best Bandage", function()
 	it("arms the preserved broker identity with native target conditions and actionless right-click", function()
@@ -287,6 +317,46 @@ local function menuRoot()
 end
 
 describe("Titan Smart Food Buffs", function()
+	it("reads carried stock before first registration instead of waiting for a deferred inventory pass", function()
+		local world = setup(false, false)
+		managedFood(world)
+		world.bags[0], world.counts = { 159 }, { [159] = 13 }
+		world.items[159] = { name = "Spring Water" }
+		world.titanReady = false
+		world:library(true)
+		world:event("PLAYER_LOGIN")
+		assert.equals(100159, world.titanIcons.ForeverMacroManagerWater)
+		assert.equals("x13 (13)", world:object("water").text)
+	end)
+
+	it("keeps only matching chosen-buff artwork through transient data gaps and refreshes late artwork", function()
+		local world, ns = smartWorld()
+		enableBuff(world, "food", 13932)
+		world.secrets[987654] = true
+		for _, response in ipairs({
+			function() return nil end, function() return 134400 end,
+			function() return "unreadable" end, function() return 987654 end,
+			function() error("cold artwork") end,
+		}) do
+			world.env.C_Item.GetItemIconByID = response
+			world:event("ITEM_DATA_LOAD_RESULT", 13932, true); world:tick()
+			assert.equals(113932, world:object("food").icon)
+			world:click("food")
+			assert.equals("item:13932", world.used)
+		end
+		world:buffFoods({ [117] = 2, [13932] = 4, [13935] = 3 })
+		assert.is_true(ns.SetSmartFoodBuffChoice("food", 13935))
+		assert.equals(134400, world:object("food").icon, "Never reuse another chosen item's artwork")
+		world:tick(); world:click("food")
+		assert.equals("item:13935", world.used)
+		world.env.C_Item.GetItemIconByID = function(id) return id + 100000 end
+		world:event("ITEM_DATA_LOAD_RESULT", 13935, true); world:tick()
+		assert.equals(113935, world:object("food").icon)
+		assert.equals(113935, world.titanIcons.ForeverMacroManagerFood)
+		ns.SetSmartFoodBuffEnabled("food", false)
+		assert.equals(100117, world:object("food").icon)
+	end)
+
 	for _, example in ipairs({
 		{ kind = "food", buff = 13932, normal = 117, spell = 1249519 },
 		{ kind = "water", buff = 249870, normal = 159, spell = 1249927 },

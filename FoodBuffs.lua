@@ -16,7 +16,16 @@ local function number(value)
 end
 
 local function validIcon(value)
-	return number(value) and value > 0 and value % 1 == 0
+	return number(value) and value > 0 and value % 1 == 0 and value ~= 134400
+end
+
+local function chosenBuffIcon(option, id)
+	if option.lastFood ~= id then option.lastFoodIcon = nil end
+	option.lastFood = id
+	if not validIcon(option.lastFoodIcon) then option.lastFoodIcon = nil end
+	local ok, icon = pcall(C_Item.GetItemIconByID, id)
+	if ok and validIcon(icon) then option.lastFoodIcon = icon end
+	return option.lastFoodIcon
 end
 
 function ns.SmartFoodBuffEligible(kind, id)
@@ -250,8 +259,7 @@ function ns.TitanFoodBuffSnapshot(kind, normal, immediate)
 	elseif normal.enabled and not normal.pending and not normal.problem then
 		state.id, state.name, state.count = item.id, item.name, item.count
 		state.displayId = item.id
-		local ok, icon = pcall(C_Item.GetItemIconByID, item.id)
-		state.displayIcon = ok and validIcon(icon) and icon or nil
+		state.displayIcon = chosenBuffIcon(option, item.id)
 		state.buffStatus = "Chosen buff missing: using buff consumable."
 		return state
 	else reason = "normal restorative selection unavailable" end

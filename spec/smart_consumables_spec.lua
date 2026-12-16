@@ -205,7 +205,7 @@ describe("managed Smart Consumables", function()
 			world:refresh()
 			world.secrets[987654] = true
 			for _, response in ipairs({
-				function() return nil end, function() return "unreadable" end,
+				function() return nil end, function() return 134400 end, function() return "unreadable" end,
 				function() return 987654 end, function() return 0 / 0 end,
 				function() error("icon lookup failed") end,
 			}) do

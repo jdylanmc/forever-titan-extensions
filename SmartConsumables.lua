@@ -61,7 +61,7 @@ end
 
 local function nativeIcon(id)
 	local ok, icon = pcall(C_Item.GetItemIconByID, id)
-	if ok and validIcon(icon) then return icon end
+	if ok and validIcon(icon) and icon ~= QUESTION_MARK then return icon end
 end
 
 local function displayIcon(kind, id)
