@@ -1,5 +1,7 @@
 local _, ns = ...
 local ICON = 134400
+-- Conjured Crystal Water (8079), requires level 55: nether.wowhead.com/forever/tooltip/item/8079.
+local WATER_ICON = "Interface\\Icons\\INV_Drink_18"
 local entries = {
 	{ kind = "food", name = "ForeverMacroManagerFood", label = "Doctor's Best Food",
 		frameName = "TitanPanelForeverMacroManagerFoodButton" },
@@ -103,6 +105,7 @@ local function display(entry, immediate)
 		if ok then icon = native end
 	end
 	icon = number(icon) and icon > 0 and icon % 1 == 0 and icon or ICON
+	if entry.kind == "water" and icon == ICON then icon = WATER_ICON end
 	local text = item and ("x" .. item.count .. " (" .. item.totalCount .. ")") or status
 	if status == "none" then text = "x0" end
 	if state and state.smartBuff then

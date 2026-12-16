@@ -188,6 +188,58 @@ local function setup(withTitan, withLibrary, saved)
 end
 
 describe("Titan consumable startup icons", function()
+	it("uses level-55 mage water artwork at cold registration without creating a consume selection", function()
+		local world = setup(false, false)
+		world.items.water = { enabled = true, count = 0, totalCount = 0 }
+		world.titanReady = false
+		world:library(true)
+		world:event("PLAYER_LOGIN")
+		assert.equals("Interface\\Icons\\INV_Drink_18", world.titanIcons.ForeverMacroManagerWater)
+		world:titan("water")
+		assert.equals("x0", world:object("water").text)
+		local button = world:button("water")
+		assert.is_nil(button and button.attributes.item1)
+		world:click("water")
+		assert.is_nil(world.used)
+		for _, change in ipairs({
+			function() world.items.water.enabled = false end,
+			function() world.items.water.enabled = true; world.items.water.problem = "Unreadable inventory" end,
+			function() world.combat = true; world:event("PLAYER_REGEN_DISABLED") end,
+		}) do
+			change()
+			world:changed()
+			assert.equals("Interface\\Icons\\INV_Drink_18", world:object("water").icon)
+			world:click("water")
+			assert.is_nil(world.used)
+		end
+	end)
+
+	it("changes only unknown water artwork, never the selected item or other plugin fallbacks", function()
+		local world = setup()
+		for _, response in ipairs({
+			function() return nil end, function() return 134400 end,
+			function() return "unreadable" end, function() return -1 end,
+			function() error("cold artwork") end,
+		}) do
+			world.env.C_Item.GetItemIconByID = response
+			world:changed()
+			assert.equals("Interface\\Icons\\INV_Drink_18", world:object("water").icon)
+			assert.equals(134400, world:object("food").icon)
+			assert.equals(134400, world:object("bandage").icon)
+			world:click("water")
+			assert.equals("item:159", world.used)
+			assert.equals(159, world.items.water.id)
+			assert.equals(25, world.items.water.count)
+		end
+		world.items.water.displayIcon = 100159
+		world:changed()
+		assert.equals(100159, world:object("water").icon, "Matching cached artwork wins")
+		world.items.water.displayIcon = nil
+		world.env.C_Item.GetItemIconByID = function(id) return id + 100000 end
+		world:changed()
+		assert.equals(100159, world:object("water").icon, "Current item artwork wins")
+	end)
+
 	it("seeds Titan's creation-time copy before callbacks are ready, without a bag event", function()
 		local world = setup(false)
 		for _, kind in ipairs({ "food", "water", "bandage" }) do
@@ -1007,7 +1059,7 @@ describe("independent Titan secure consumables", function()
 		world.items.water.id, world.items.water.count = nil, 0
 		world:changed()
 		assert.equals("x0", world:object("water").text)
-		assert.equals(134400, world:object("water").icon)
+		assert.equals("Interface\\Icons\\INV_Drink_18", world:object("water").icon)
 		assert.is_false(world:button("water"):IsVisible())
 		world.items.food.enabled, world.items.food.id, world.items.food.count = true, 1113, 5
 		world:changed()
