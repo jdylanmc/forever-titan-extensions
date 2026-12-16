@@ -51,7 +51,11 @@ local function setup(saved)
 	env.LibStub = function()
 		return {
 			GetDataObjectByName = function(_, name) return world.objects[name] end,
-			NewDataObject = function(_, name, object) world.objects[name] = object; return object end,
+			NewDataObject = function(_, name, object)
+				world.initialBrokerText = object.text
+				world.objects[name] = object
+				return object
+			end,
 		}
 	end
 	ns.AnnouncementNotice = function(message) world.messages[#world.messages + 1] = message end
@@ -324,11 +328,21 @@ describe("native spec and gear toggle", function()
 		assert.equals("Gear unavailable", ns.SpecGearSnapshot().gear)
 	end)
 
+	it("publishes equipped spec and gear when the display first registers, without swapping", function()
+		local world = setup()
+		local object = world.objects.ForeverMacroManagerSpecGear
+		assert.equals("Primary — Tank", world.initialBrokerText)
+		assert.equals("Primary — Tank", object.text)
+		assert.equals("Spec", object.label)
+		assert.same({}, world.switches)
+		assert.same({}, world.uses)
+	end)
+
 	it("uses the same one-shot path for slash and independently registered broker clicks", function()
 		local world, ns = setup()
 		local object = world.objects.ForeverMacroManagerSpecGear
 		assert.is_truthy(object)
-		assert.equals("Spec:", object.label)
+		assert.equals("Spec", object.label)
 		assert.equals(136243, object.icon)
 		local lines = {}
 		object.OnTooltipShow({ AddLine = function(_, line) lines[#lines + 1] = line end })

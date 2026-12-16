@@ -6,4 +6,4 @@ Add Best Bandage with First Aid-aware carried inventory selection, native self/f
 
 Reconcile obsolete bandage ownership copied by v0.1.0 only against uniquely verified current legacy generated blocks. Preserve mixed-helper macros and existing ownership without writes, even when disabling a helper.
 
-Shorten the spec-swapping bar label to "Spec:" while keeping "Doctor's Spec Swapping" in configuration menus and the tooltip. Spec, gear and pending-state text remain unchanged.
+Shorten the spec-swapping bar label to "Spec" (Titan adds the colon), preserving configuration text and the branded tooltip. Publish the equipped spec and gear when the broker first registers, without requiring an initial swap. Pending-state text remains unchanged.
