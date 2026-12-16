@@ -7,7 +7,8 @@ function ns.ShowBrokerMenu(frame)
 			if ns.SettingsCategory then Settings.OpenToCategory(ns.SettingsCategory:GetID()) end
 		end)
 		root:CreateButton("Best Food — additional choices", function() ns.ShowFoodChoiceMenu(frame) end)
-		root:CreateButton("Food Buffs — selection and priority", function() ns.ShowFoodBuffMenu(frame) end)
+		root:CreateButton("Best Water — Smart Food Buffs", function() ns.ShowWaterChoiceMenu(frame) end)
+		root:CreateButton("Best Bandage — target and settings", function() ns.ShowBandageMenu(frame) end)
 		root:CreateButton("Spec Swapping — optional gear", function() ns.ShowSpecGearMenu(frame) end)
 	end)
 end
@@ -79,20 +80,28 @@ function ns.CreateSettings(parent, prefix)
 		{ "MACRO", "Custom: native macro picker choice" } }
 	dropdown("foodIcon", "Food macro icon", icons)
 	dropdown("waterIcon", "Water macro icon", icons)
+	label("Best Bandage — independent of food/water, outside combat only")
+	check("bandageEnabled", "Enable Best Bandage")
+	dropdown("bandageTarget", "Bandage target (native conditions at click)", {
+		{ "SELF", "Always self" }, { "TARGET", "Living friendly target, otherwise self" },
+	})
+	dropdown("bandageIcon", "Bandage macro icon", icons)
+	label("Highest supported total healing at your First Aid rank; unlocked carried units only.\n"
+		.. "Native cooldown, Recently Bandaged and range checks never retry or choose another patient.")
 	label("Click or drag a helper onto a Blizzard action bar. Uses Shared macros only.\n"
 		.. "For custom icons, choose an icon in the native /macro editor. Existing /fmm-best-food,\n"
-		.. "/fmm-best-water and /fmm-smart-tooltip markers remain supported. Do not edit #fmm-sc/#fmm-end blocks.\n"
+		.. "/fmm-best-water, /fmm-best-bandage and /fmm-smart-tooltip markers remain supported. Do not edit #fmm-sc/#fmm-end blocks.\n"
 		.. "Only unchanged owned actions are maintained; user text and edited/copied blocks are preserved.\n"
 		.. "Combat and unsaved native editor work defer maintenance. Changed selections may require a second press.")
-	for _, kind in ipairs({ "food", "water" }) do
-		local control = button(kind, kind == "food" and "Best Food — click/drag" or "Best Water — click/drag",
+	for _, kind in ipairs({ "food", "water", "bandage" }) do
+		local control = button(kind, "Best " .. (kind == "food" and "Food" or (kind == "water" and "Water" or "Bandage")) .. " — click/drag",
 			function() ns.PickupSmartConsumable(kind) end)
 		control:RegisterForDrag("LeftButton")
 		control:SetScript("OnDragStart", function() ns.PickupSmartConsumable(kind) end)
 	end
 	local status = label("")
-	label("Food Buffs — account-wide selection, priority and Well Fed protection")
-	button("FoodBuffs", "Food Buffs — selection and priority", function(self) ns.ShowFoodBuffMenu(self) end)
+	label("Smart Food Buffs — independent, off by default; Titan clicks only")
+	button("WaterChoices", "Best Water — Smart Food Buffs", function(self) ns.ShowWaterChoiceMenu(self) end)
 	label("Spec Swapping — this character")
 	label("Toggle Primary / Secondary with the Spec Swapping Titan entry or /fmm-spec-swap.\n"
 		.. "Only this toggle equips the optional destination set, after confirmed talent activation.\n"

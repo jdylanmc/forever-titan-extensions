@@ -1,35 +1,41 @@
-# Food Buffs: selection and source evidence
+# Smart Food Buffs: selection and source evidence
 
-Food Buffs is an independent Titan entry, not another Best Food/Water policy.
-Right-click it to select multiple supported foods from bags. Selection appends
-to the priority list; each selected row has **Move up**, **Move down** and
-**Remove** controls. Reopen the menu to see the revised order. Depleted choices
-stay selected until removed. Choices and **Prevent use while buffed** persist
-account-wide; prevention defaults on. Disable it for intentional refreshes.
+Right-click **Best Food** or **Best Water** → **Smart Food Buffs**. Each submenu
+has its own enable checkbox (off by default) and one selected consumable.
+Radio choices come only from currently carried, loaded, usable,
+level-appropriate supported buff items. Best Food uses the restorative-food
+catalogue; Best Water requires positive mana restoration or the verified
+Sage's Tea drink identity. Combined items respect the existing combined-item
+setting. Pure foods are not water. No restoration amount is invented for Tea.
 
-The icon and `N` in **`xN (Y) [m:ss]`** belong to the first selected, carried,
-usable, level-appropriate item. `Y` sums bag units of all selected foods,
-including selected items currently unusable or above level, not other foods,
-stacks, banks or charges. With no available item, `N` is zero and there is no
-consume action. A successful query with no matching active aura shows
-**`[No buff]`**. Missing/restricted/erroring or malformed aura data shows
-**`[Unavailable]`**, never an assertion that the buff is absent. Matching aura
-status remains visible after depletion, with the last selected item's icon.
-That display identity and known matching artwork persist account-wide across
-reloads, including when native artwork is temporarily unreadable. With no valid
-memory, the first configured food supplies display identity; a question mark
-is used only when its artwork is unknown or no choice remains. Removing a food
-invalidates its remembered display. Restocking follows configured priority,
-not display memory. Counts always come from bags and memory never arms an action.
-Failed inventory queries show `unavailable` plus matching-buff status, rather
-than a successful zero-stock display.
+With the option enabled, a successfully queried missing **chosen item's**
+granted buff selects that item. An active matching buff selects normal best
+restoration. Missing/ineligible/unusable items, unavailable inventory/item
+data or unknown/restricted aura data select normal restoration with an
+explicit tooltip reason. Unknown aura data is never called missing; if the
+normal selection is itself a buff consumable, unknown aura data leaves no
+safe consume action. Native cooldown/use failures never trigger another item.
 
-Only granted auras for the persisted selection count, even when a selected
-food has depleted. With multiple matching auras the longest remaining time is
-shown and any active match prevents use. Different foods can grant the same
-aura; the client aura ID identifies an effect, not which food originally gave
-it. Eating/drinking, the nutritious-food use spell, unrelated Well Fed effects
-and the shared experience bonus do not count.
+**`xN (Y) [m:ss xB]`** retains normal selected-item count `N` and total usable
+normal restoration `Y`, adding chosen-buff bag count `B`. A readable missing
+buff shows **`[No buff xB]`**; unreadable status shows **`[Unavailable xB]`**.
+The icon and native item tooltip identify the actually selected consumable,
+not necessarily the normal item counted by `N`. Tooltip gives both actual and
+normal counts, matching-buff status and fallback reason. Timers use real aura
+expiration, persist through depletion and expire without an aura event.
+
+Choices persist account-wide when disabled or out of bags. Disabling each
+option restores normal selection, text and clicks without changing the other.
+This policy is **Titan clicks only**: every helper macro remains unchanged.
+The standalone Food Buffs broker, overlay and settings entry are removed.
+Its existing selection/prevention data remains saved for compatibility; the
+first eligible legacy item seeds each new choice once, without enabling it.
+Existing new settings win. Food/water broker and frame IDs preserve placement.
+
+Only the chosen item's granted aura controls that entry. Unrelated active
+buffs, eating/drinking, the use spell and shared experience bonus do not count.
+Different foods can grant the same effect; aura identity cannot distinguish
+which item originally granted that matching effect.
 
 ## Verified grant chains
 
@@ -67,7 +73,9 @@ does not use those amounts.
 `docs/smart-consumables-catalogue.json`, plus Sage's Tea (79 items). This is
 bounded support, not a claim to cover every Forever food. Only these IDs can
 be added from inventory; unsupported foods never get guessed aura mappings.
-Restoration's catalogue, settings, counts and ranking remain unchanged.
+Restoration's catalogue, settings, counts, ranking and macros remain unchanged.
+Smart Food Buffs filters these mappings by the relevant restorative kind,
+with the independently verified Sage's Tea drink exception.
 
 For each item below, the on-use ID was read from
 `https://nether.wowhead.com/forever/tooltip/item/<itemID>`.
@@ -166,35 +174,34 @@ bursts still coalesce. Hardware clicks, menu opening and changed settings
 resolve pending data synchronously rather than waiting for the queued batch.
 No cast-event timer is used. Cached expirations drive the visible countdown
 at the existing five-per-second cadence; those ticks query neither bags nor auras. Cached
-countdown projection continues through combat while its native Food Buffs
-entry exists, including normal expiry. Protected-target layout sync still
-stops in combat. Combat-only visual tracking stops when that entry disappears.
+countdown projection continues through combat while its enabled native Food
+or Water entry exists, including normal expiry. Protected-target layout sync
+still stops in combat. Combat-only visual tracking stops when those entries disappear.
 Without matching native entries there is no periodic work. Lifecycle events
 and one coalesced next-frame check discover late entries, not a repeating
 discovery timer.
 
 Immediately before native left-click dispatch, `PreClick` rechecks inventory,
 selected aura IDs, expiration, policy and geometry, even if an event has not
-arrived. A blocked button keeps its right-click configuration route and has
-no left-click item attributes. Stale changes disarm before native dispatch;
+arrived. Stale changes disarm before native dispatch;
 the next settled tick rearms. Every pair of overlapping entry rectangles is
 disarmed, including empty/blocked entries; unrelated targets stay independent.
 The existing secure root, inherited layer and native `OnClick` remain intact.
 Combat's state driver hides the targets. No protected frame/attribute changes
 or inventory scans occur during combat; settings may change and apply on exit.
 
-Missing/restricted/erroring aura APIs and malformed responses fail closed
-with prevention enabled. The bar shows `[Unavailable]`; the tooltip/menu
-explains the error. A recovered successful empty query restores `[No buff]`
-and permits use. The display has no invented remaining time. Disabling
-prevention explicitly permits use without aura
-protection. Unsupported/failed inventory data never arms an item.
+Missing/restricted/erroring aura APIs and malformed responses show
+`[Unavailable xB]` and an explicit normal-restorative fallback reason. Each
+chosen spell's error is isolated, so another choice's unreadable aura cannot
+disable a readable choice. The display has no invented remaining time.
+Unsupported/failed normal inventory data never arms an item. The old aggregate
+snapshot and selection API remain compatibility-only, never a Titan policy.
 
 ## Verification limits / native acceptance
 
-Lua tests exercise selection, totals, priority, database reload, food-grant
-identity, unrelated/expired/restricted auras, guard toggles, depletion, native
-dispatch modeling, immediate stale clicks, all-target overlap, combat and
+Lua tests exercise independent selection, counts, database reload, food-grant
+identity, unrelated/expired/restricted auras, toggles, depletion, native
+dispatch modeling, immediate stale clicks, target overlap, combat and
 absent-entry timing, filtered event bursts, deferred combat inventory and
 synchronous actions ahead of queued updates. They do **not** execute WoW's
 secure engine.
@@ -202,13 +209,15 @@ secure engine.
 Native-only proof remains **unverified**. No addon was installed and no actual
 SavedVariables file was read or edited. In the client, verify:
 
-1. Enable Food Buffs alone in Titan; select Tea then Salmon and reorder them.
-2. Reload; check choices, order and prevention persist independently of Food/Water.
+1. Enable Best Food and Best Water in Titan; choose Salmon and Tea respectively.
+   Enable each Smart Food Buffs option; no standalone Food Buffs button should exist.
+2. Reload; check choices and enable flags persist independently, including depleted choices.
 3. Consume; eating/drinking alone must say No buff, then show the actual
    granted Well Fed timer. Check both named foods and a nonselected food.
-4. With prevention on, left-click must not consume; right-click must still
-   configure. With prevention off, intentionally refresh. Verify no taint.
-5. Deplete the last selected food while its buff remains; timer must persist.
+4. With the chosen buff active, consume normal restoration. Disable each option
+   and verify normal behavior without changing the other or any macro. Verify no taint.
+5. Deplete the chosen food while its buff remains; timer must persist, and
+   tooltip must explain normal fallback. Unreadable aura data must never spend a buff blindly.
 6. Exercise combat, hidden/late entries and every pair/all-three overlaps.
    The cached countdown must continue and expire during combat without
    enabling consumption. Unavailable aura data must not display No buff.

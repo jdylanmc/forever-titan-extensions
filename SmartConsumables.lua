@@ -3,7 +3,8 @@ local events = CreateFrame("Frame")
 local config, busy, pending
 local requested, listeners = {}, {}
 local selected, totals, unknown, problems = {}, {}, {}, {}
-local foodInventory, scanProblem = {}, nil
+local foodInventory, scanProblem, bandageProblem = {}, nil, nil
+local skippedBandages = {}
 local refreshInventory
 local QUESTION_MARK = 134400
 local DEFAULT_FOOD = 117
@@ -11,18 +12,20 @@ local DEFAULT_FOOD = 117
 local FOOD_ICON = 133970
 local CONSUMABLE_CLASS, FOOD_DRINK_SUBCLASS = 0, 5
 local kinds = { "food", "water" }
-local ownedKinds = { food = true, water = true }
-local memoryKeys = { food = "lastFood", water = "lastWater" }
+local ownedKinds = { food = true, water = true, bandage = true }
+local memoryKeys = { food = "lastFood", water = "lastWater", bandage = "lastBandage" }
 local defaults = {
 	enabled = true, foodEnabled = true, waterEnabled = true,
 	foodPriority = "CONJURED", waterPriority = "CONJURED",
 	buffFood = false, combined = "BOTH", foodIcon = "AUTO", waterIcon = "AUTO",
+	bandageEnabled = true, bandageTarget = "SELF", bandageIcon = "AUTO",
 }
 local choices = {
 	foodPriority = { CONJURED = true, RESTORATION = true },
 	waterPriority = { CONJURED = true, RESTORATION = true },
 	combined = { BOTH = true, FOOD = true, WATER = true, NEITHER = true },
 	foodIcon = { AUTO = true, MACRO = true }, waterIcon = { AUTO = true, MACRO = true },
+	bandageTarget = { SELF = true, TARGET = true }, bandageIcon = { AUTO = true, MACRO = true },
 }
 
 local function validSetting(key, value)
@@ -52,8 +55,18 @@ local function extraFood(id)
 	return false
 end
 
+local function positiveInteger(value)
+	return number(value) and value > 0 and value < math.huge and value % 1 == 0
+end
+
 local function validIcon(icon)
-	return number(icon) and icon > 0 and icon < math.huge and icon % 1 == 0
+	return positiveInteger(icon) and icon ~= QUESTION_MARK
+end
+
+local function cachedIcon(key)
+	local icon = config[key .. "Icon"]
+	if validIcon(icon) then return icon end
+	config[key .. "Icon"] = nil
 end
 
 local function nativeIcon(id)
@@ -65,11 +78,12 @@ local function displayIcon(kind, id)
 	local key = memoryKeys[kind]
 	local icon = id and nativeIcon(id)
 	if icon and config[key] == id then config[key .. "Icon"] = icon end
-	return icon or (id and config[key] == id and config[key .. "Icon"])
+	return icon or (id and config[key] == id and cachedIcon(key))
 		or (kind == "food" and FOOD_ICON or QUESTION_MARK)
 end
 
 local function enabled(kind)
+	if kind == "bandage" then return config.bandageEnabled end
 	return config.enabled and config[kind .. "Enabled"]
 end
 
@@ -78,7 +92,7 @@ local function remember(kind, item)
 	local key = memoryKeys[kind]
 	if config[key] ~= item.id then config[key .. "Icon"] = nil end
 	config[key] = item.id
-	config[key .. "Icon"] = nativeIcon(item.id) or config[key .. "Icon"]
+	config[key .. "Icon"] = nativeIcon(item.id) or cachedIcon(key)
 end
 
 local function notice(message)
@@ -118,8 +132,9 @@ function ns.InitializeSmartConsumables()
 	config.extraFoods = foods
 	for kind, key in pairs(memoryKeys) do
 		local id = config[key]
-		local valid = validIcon(id) and ns.CONSUMABLES[id]
-			and ns.CONSUMABLES[id][kind == "food" and "health" or "mana"] > 0
+		local valid = positiveInteger(id) and ((kind == "bandage" and ns.BANDAGES and ns.BANDAGES[id])
+			or (kind ~= "bandage" and ns.CONSUMABLES[id]
+				and ns.CONSUMABLES[id][kind == "food" and "health" or "mana"] > 0))
 		if not valid then config[key] = nil end
 		if not config[key] or not validIcon(config[key .. "Icon"]) then config[key .. "Icon"] = nil end
 	end
@@ -150,7 +165,9 @@ function ns.SmartConsumableSnapshot(kind, immediate)
 		id = item and item.id, name = item and item.name, count = item and item.count or 0,
 		totalCount = totals[kind] or 0,
 		displayId = displayId, displayIcon = displayIcon(kind, displayId),
-		problem = scanProblem,
+		problem = kind == "bandage" and bandageProblem or (kind ~= "bandage" and scanProblem or nil),
+		action = kind == "bandage" and item and ns.BandageAction(item.id, config.bandageTarget) or nil,
+		targetMode = kind == "bandage" and config.bandageTarget or nil,
 	}
 end
 
@@ -189,7 +206,7 @@ local function scanBags()
 			if number(id) and not seen[id] then
 				seen[id] = true
 				local name, _, _, _, minimum, _, _, _, _, _, _, class, subclass = C_Item.GetItemInfo(id)
-				if not text(name) then
+				if not text(name) and not (ns.BANDAGES and ns.BANDAGES[id]) then
 					if not requested[id] then
 						requested[id] = true
 						C_Item.RequestLoadItemDataByID(id)
@@ -238,6 +255,13 @@ refreshInventory = function()
 	else
 		for _, kind in ipairs(kinds) do remember(kind, selected[kind]) end
 	end
+	if ns.ScanBandages then
+		local ok, item, total, skipped = pcall(ns.ScanBandages)
+		selected.bandage, totals.bandage = ok and item or nil, ok and total or 0
+		bandageProblem = not ok and "Bandage inventory / First Aid unavailable; bandage actions cleared." or nil
+		skippedBandages = ok and skipped or {}
+		if ok then remember("bandage", item) end
+	end
 end
 
 function ns.SetExtraFoodSelected(id, value)
@@ -259,6 +283,7 @@ end
 local function foodMenu(frame, root)
 	ns.RefreshSmartConsumables()
 	root:CreateTitle("Best Food — additional choices")
+	ns.AddSmartFoodBuffMenu("food", root)
 	root:CreateTitle("Adds to automatic choices; selected buff foods bypass Include buff foods.")
 	root:CreateTitle("Saved choices (uncheck to remove, including absent foods)")
 	local seen = {}
@@ -289,6 +314,14 @@ end
 function ns.ShowFoodChoiceMenu(frame)
 	if not config then ns.InitializeSmartConsumables() end
 	MenuUtil.CreateContextMenu(frame, foodMenu)
+end
+
+function ns.ShowWaterChoiceMenu(frame)
+	MenuUtil.CreateContextMenu(frame, function(_, root)
+		root:CreateTitle("Best Water")
+		ns.AddSmartFoodBuffMenu("water", root)
+		root:CreateButton("All consumable settings", function() ns.ShowBrokerMenu(frame) end)
+	end)
 end
 
 -- Keep offsets into the original bytes; never reserialize the user's lines.
@@ -357,6 +390,10 @@ local function fragment(token, action, separator)
 end
 
 local function validAction(kind, action)
+	if kind == "bandage" then
+		local id = action:match(" item:([1-9]%d*)$")
+		return id and (action == ns.BandageAction(id, "SELF") or action == ns.BandageAction(id, "TARGET"))
+	end
 	return ownedKinds[kind] and action:match("^/use %[nocombat%] item:%d+$")
 end
 
@@ -372,6 +409,35 @@ local function recoverRecord(entry, marker, token)
 	return { kind = marker.kind, fragment = owned, separator = separator, action = action }
 end
 
+local function canonicalBandageRecord(token, record)
+	return type(record) == "table" and record.kind == "bandage"
+		and (record.separator == "\n" or record.separator == "\r\n")
+		and (record.action == nil or (type(record.action) == "string" and validAction("bandage", record.action)))
+		and record.fragment == fragment(token, record.action, record.separator)
+end
+
+function ns.CanReconcileLegacyBandageRecord(token, previous, current)
+	if type(token) ~= "string" or not token:match("^[1-9]%d*$")
+		or not canonicalBandageRecord(token, previous) or not canonicalBandageRecord(token, current) then return false end
+	local readable, entries, counts = pcall(macros)
+	if not readable or counts[token] ~= 1 then return false end
+	local observed = 0
+	for _, entry in ipairs(entries) do
+		if entry.observed[token] then observed = observed + 1 end
+	end
+	if observed ~= 1 then return false end
+	for _, entry in ipairs(entries) do
+		if #entry.tokens == 1 and entry.tokens[1] == token then
+			if entry.malformed or #entry.markers ~= 1 or entry.markers[1].kind ~= "bandage"
+				or #entry.endings ~= 1 or entry.endings[1] ~= token then return false end
+			local actual = recoverRecord(entry, entry.markers[1], token)
+			return actual ~= nil and actual.fragment == current.fragment
+				and actual.action == current.action and actual.separator == current.separator
+		end
+	end
+	return false
+end
+
 local function newToken(reserved)
 	repeat
 		config.nextToken = math.floor(config.nextToken) + 1
@@ -382,14 +448,14 @@ local function newToken(reserved)
 end
 
 local function plan(entry, counts, reserved)
+	if #entry.markers > 1 then
+		return nil, "Use only one food/water/bandage helper per macro; mixed-helper ownership and bytes preserved."
+	end
 	local marker = #entry.markers == 1 and entry.markers[1] or nil
-	local saved = entry.tokens[1] and config.records[entry.tokens[1]]
 	-- Both addons reserve all tokens, but only the owner may maintain a block.
 	for _, helper in ipairs(entry.markers) do
 		if not ownedKinds[helper.kind] then return end
 	end
-	if type(saved) == "table" and saved.kind == "bandage" then return end
-	local markerProblem = #entry.markers > 1 and "Use only one food/water/bandage helper per macro." or nil
 	if entry.malformed or #entry.endings ~= #entry.tokens
 		or (#entry.tokens == 1 and entry.endings[1] ~= entry.tokens[1]) then
 		return nil, "Malformed or orphan ownership delimiter; preserved macro requires manual block removal."
@@ -421,11 +487,12 @@ local function plan(entry, counts, reserved)
 		end
 		separator = record.separator
 	end
-	if not marker and not record then return nil, markerProblem end
+	if not marker and not record then return end
 	local action
 	if marker and enabled(marker.kind) and selected[marker.kind] then
 		local id = selected[marker.kind].id
-		action = "/use [nocombat] item:" .. id
+		action = marker.kind == "bandage" and ns.BandageAction(id, config.bandageTarget)
+			or ("/use [nocombat] item:" .. id)
 	end
 	token = token or newToken(reserved)
 	local replacement = marker and fragment(token, action, separator) or ""
@@ -438,7 +505,7 @@ local function plan(entry, counts, reserved)
 	if #updated > 255 then return nil, "Not enough space: generated block would exceed 255 bytes." end
 	return { body = updated, token = token, record = marker and {
 		kind = marker.kind, fragment = replacement, separator = separator, action = action,
-	} or nil }, markerProblem
+	} or nil }
 end
 
 local function write(entry, change)
@@ -458,6 +525,10 @@ local function maintain()
 	problems = {}
 	refreshInventory()
 	if scanProblem then problems[#problems + 1] = scanProblem end
+	if bandageProblem then problems[#problems + 1] = bandageProblem
+	elseif #skippedBandages > 0 then
+		problems[#problems + 1] = "Unsupported carried bandages (skipped): " .. table.concat(skippedBandages, ", ")
+	end
 	local entries, counts, reserved = macros()
 	for token in pairs(config.records) do
 		local record = config.records[token]
@@ -519,7 +590,8 @@ local function entryIndex(kind)
 end
 
 local function uniqueName(kind)
-	local base = kind == "food" and "Doctor's Food" or "Doctor's Water"
+	local base = kind == "bandage" and "Doctor's Bandage"
+		or (kind == "food" and "Doctor's Food" or "Doctor's Water")
 	local used = {}
 	local account, character = GetNumMacros()
 	local function add(index)
@@ -573,7 +645,7 @@ function ns.SmartConsumableDisplayIcon(index, automatic)
 	if not text(body) then return automatic end
 	local entry = parse(body)
 	local marker = #entry.markers == 1 and entry.markers[1]
-	if marker and config[marker.kind .. "Icon"] == "MACRO" then
+	if marker and ownedKinds[marker.kind] and config[marker.kind .. "Icon"] == "MACRO" then
 		local icon = C_Macro.GetSelectedMacroIcon(index)
 		if public(icon) then return icon or automatic end
 	end
@@ -595,7 +667,7 @@ end
 function ns.SmartConsumableState()
 	local lines = { "Catalogue r" .. ns.CONSUMABLE_CATALOGUE_REVISION .. ": "
 		.. ns.CONSUMABLE_CATALOGUE_SIZE .. " supported items; not every food/drink." }
-	for _, kind in ipairs(kinds) do
+	for _, kind in ipairs({ "food", "water", "bandage" }) do
 		local item = selected[kind]
 		lines[#lines + 1] = kind .. ": " .. (enabled(kind)
 			and (item and (item.name .. " (" .. item.id .. ") x" .. item.count) or "No eligible supported item.")
@@ -622,16 +694,21 @@ end
 
 SLASH_FOREVERMACROMANAGERBESTFOOD1 = "/fmm-best-food"
 SLASH_FOREVERMACROMANAGERBESTWATER1 = "/fmm-best-water"
+SLASH_FOREVERMACROMANAGERBESTBANDAGE1 = "/fmm-best-bandage"
 -- Refresh only. The native macro's following /use owns all item execution.
 SlashCmdList.FOREVERMACROMANAGERBESTFOOD = ns.RefreshSmartConsumables
 SlashCmdList.FOREVERMACROMANAGERBESTWATER = ns.RefreshSmartConsumables
+SlashCmdList.FOREVERMACROMANAGERBESTBANDAGE = ns.RefreshSmartConsumables
 for _, event in ipairs({
 	"PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UPDATE_MACROS",
 	"GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
 	"PLAYER_LEVEL_UP", "ADDON_LOADED", "SKILL_LINES_CHANGED", "ITEM_LOCK_CHANGED", "ZONE_CHANGED_NEW_AREA",
 }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event)
-	if event == "BAG_UPDATE_DELAYED" then requested = {} end
+	if event == "BAG_UPDATE_DELAYED" then
+		requested = {}
+		if ns.ResetBandageRequests then ns.ResetBandageRequests() end
+	end
 	if event == "ADDON_LOADED" or event == "PLAYER_LOGIN" then attachEditor() end
 	if event == "PLAYER_REGEN_DISABLED" then
 		if pending then ns.RefreshSmartConsumables() end

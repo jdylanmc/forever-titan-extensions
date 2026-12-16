@@ -1,12 +1,14 @@
 local _, ns = ...
 local ICON = 134400
+-- Conjured Crystal Water (8079), requires level 55: nether.wowhead.com/forever/tooltip/item/8079.
+local WATER_ICON = "Interface\\Icons\\INV_Drink_18"
 local entries = {
 	{ kind = "food", name = "ForeverMacroManagerFood", label = "Doctor's Best Food",
 		frameName = "TitanPanelForeverMacroManagerFoodButton" },
 	{ kind = "water", name = "ForeverMacroManagerWater", label = "Doctor's Best Water",
 		frameName = "TitanPanelForeverMacroManagerWaterButton" },
-	{ kind = "foodBuffs", name = "ForeverMacroManagerFoodBuffs", label = "Food Buffs",
-		frameName = "TitanPanelForeverMacroManagerFoodBuffsButton" },
+	{ kind = "bandage", name = "ForeverMacroManagerBandage", label = "Doctor's Best Bandage",
+		frameName = "TitanPanelForeverMacroManagerBandageButton" },
 }
 local root
 local events = CreateFrame("Frame")
@@ -20,24 +22,23 @@ local function number(value)
 end
 
 local function snapshot(entry, immediate)
-	if entry.kind == "foodBuffs" then return ns.FoodBuffSnapshot(immediate) end
-	return ns.SmartConsumableSnapshot(entry.kind, immediate)
+	return ns.TitanFoodBuffSnapshot(entry.kind, ns.SmartConsumableSnapshot(entry.kind, immediate), immediate)
 end
 
 local function selection(entry, immediate)
 	local state = snapshot(entry, immediate)
 	if not state or not state.enabled then return nil, "off" end
 	if state.pending then return nil, "pending (combat)" end
-	if state.inventoryProblem or (entry.kind ~= "foodBuffs" and state.problem) then return nil, "unavailable" end
+	if state.problem then return nil, "unavailable" end
 	if not number(state.id) or state.id <= 0 or state.id % 1 ~= 0
 		or not number(state.count) or state.count <= 0 then return nil, "none" end
 	return state
 end
 
 local function menu(entry, frame)
-	if entry.kind == "foodBuffs" then ns.ShowFoodBuffMenu(frame)
+	if entry.kind == "bandage" then ns.ShowBandageMenu(frame)
 	elseif entry.kind == "food" then ns.ShowFoodChoiceMenu(frame)
-	else ns.ShowBrokerMenu(frame) end
+	else ns.ShowWaterChoiceMenu(frame) end
 end
 
 local function buffText(state)
@@ -53,9 +54,9 @@ local function tooltip(tip, entry)
 	if item then
 		tip:SetItemByID(item.id)
 		tip:AddLine(entry.label .. ": selected x" .. item.count, 1, 1, 1)
-		local totalLabel = entry.kind == "foodBuffs" and "Total selected food in bags" or ("Total usable " .. entry.kind .. " in bags")
+		local totalLabel = "Total usable " .. (item.smartBuff and "normal " or "") .. entry.kind .. " in bags"
 		tip:AddLine(totalLabel .. ": x" .. item.totalCount
-			.. " (includes selected item).", 1, 1, 1, true)
+			.. (item.smartBuff and "." or " (includes selected item)."), 1, 1, 1, true)
 	else
 		local state = snapshot(entry)
 		if status == "none" and state and state.displayId then
@@ -66,18 +67,23 @@ local function tooltip(tip, entry)
 			tip:AddLine("Remembered display only; no consume action.", 1, 1, 1, true)
 		end
 	end
-	if entry.kind == "foodBuffs" then
-		local state = snapshot(entry)
-		tip:AddLine("Selected-food Well Fed: " .. buffText(state), 1, 1, 1)
-		tip:AddLine("Total counts only selected foods. Right-click: selection, priority and buff protection.", 1, 1, 1, true)
-		if state and state.blocked then tip:AddLine("Prevent use while buffed: use blocked.", 1, 1, 1) end
-		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
-	end
 	if entry.kind == "food" or entry.kind == "water" then
 		local state = snapshot(entry)
+		if state and state.smartBuff then
+			tip:AddLine("Chosen-food Well Fed: " .. buffText(state) .. " x" .. state.buffCount, 1, 1, 1)
+			tip:AddLine("Normal selection: x" .. state.normalCount .. " (" .. state.normalTotalCount .. ").", 1, 1, 1)
+			tip:AddLine(state.buffStatus, 1, 1, 1, true)
+		end
 		if entry.kind == "food" then
 			tip:AddLine("Right-click: add or remove individual restorative foods, including buff foods.", 1, 1, 1, true)
 		end
+		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
+	end
+	if entry.kind == "bandage" then
+		local state = snapshot(entry)
+		tip:AddLine(state and state.targetMode == "TARGET" and "Target: living friendly target, otherwise self." or "Target: always self.", 1, 1, 1, true)
+		tip:AddLine("Strongest supported unlocked bandage; requires First Aid. Outside combat only.", 1, 1, 1, true)
+		tip:AddLine("Target is resolved natively on click. Cooldown, Recently Bandaged and range may reject use; no retry.", 1, 1, 1, true)
 		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
 	end
 	tip:AddLine("Titan left-click: consume outside combat. Right-click: settings.", 1, 1, 1, true)
@@ -90,25 +96,30 @@ local function showTooltip(button, entry)
 	GameTooltip:Show()
 end
 
-local function project(entry)
-	if not entry.object then return end
-	local item, status = selection(entry)
+local function display(entry, immediate)
+	local item, status = selection(entry, immediate)
 	local state = item or snapshot(entry)
 	local icon = state and state.displayIcon
 	if not icon and item then
 		local ok, native = pcall(C_Item.GetItemIconByID, item.id)
 		if ok then icon = native end
 	end
-	entry.object.icon = number(icon) and icon > 0 and icon % 1 == 0 and icon or ICON
+	icon = number(icon) and icon > 0 and icon % 1 == 0 and icon or ICON
+	if entry.kind == "water" and icon == ICON then icon = WATER_ICON end
 	local text = item and ("x" .. item.count .. " (" .. item.totalCount .. ")") or status
 	if status == "none" then text = "x0" end
-	if entry.kind == "foodBuffs" then
+	if state and state.smartBuff then
 		if item or status == "none" or status == "pending (combat)" then
-			text = "x" .. (state and state.count or 0) .. " (" .. (state and state.totalCount or 0) .. ")"
+			text = "x" .. state.normalCount .. " (" .. state.normalTotalCount .. ")"
 		end
-		text = text .. " [" .. buffText(state) .. "]"
+		text = text .. " [" .. buffText(state) .. " x" .. state.buffCount .. "]"
 	end
-	entry.object.text = text
+	return icon, text
+end
+
+local function project(entry)
+	if not entry.object then return end
+	entry.object.icon, entry.object.text = display(entry)
 end
 
 local function geometry(entry)
@@ -176,8 +187,10 @@ local function register()
 	if not library then return end
 	for _, entry in ipairs(entries) do
 		if not entry.object then
+			-- Titan copies the initial icon while its change callbacks are still gated.
+			local icon, text = display(entry, true)
 			entry.object = library:GetDataObjectByName(entry.name) or library:NewDataObject(entry.name, {
-				type = "data source", label = entry.label, text = "none", icon = ICON,
+				type = "data source", label = entry.label, text = text, icon = icon,
 				OnClick = function(frame, mouse)
 					if mouse == "RightButton" then menu(entry, frame)
 					elseif mouse == "LeftButton" then
@@ -205,6 +218,7 @@ local function disarm(entry)
 	if not button or not entry.bounds then return end
 	button:SetAttribute("type1", nil)
 	button:SetAttribute("item1", nil)
+	if entry.kind == "bandage" then button:SetAttribute("macrotext1", nil) end
 	if GameTooltip:GetOwner() == button then GameTooltip:Hide() end
 	button:Hide()
 	entry.bounds = nil
@@ -260,7 +274,9 @@ end
 
 local function sync()
 	local combat = InCombatLockdown()
-	local active = (not combat and hasFrames()) or hasFrame(entries[3])
+	local active = (not combat and hasFrames())
+		or (ns.SmartFoodBuffEnabled("food") and hasFrame(entries[1]))
+		or (ns.SmartFoodBuffEnabled("water") and hasFrame(entries[2]))
 	if active ~= tracking then
 		tracking, elapsed = active, 0
 		events:SetScript("OnUpdate", active and update or nil)
@@ -289,8 +305,13 @@ local function sync()
 			button:ClearAllPoints()
 			button:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", rect.left, rect.bottom)
 			button:SetSize(rect.width, rect.height)
-			button:SetAttribute("type1", not rect.blocked and "item" or nil)
-			button:SetAttribute("item1", not rect.blocked and ("item:" .. rect.id) or nil)
+			if entry.kind == "bandage" then
+				button:SetAttribute("type1", rect.action and "macro" or nil)
+				button:SetAttribute("macrotext1", rect.action)
+			else
+				button:SetAttribute("type1", not rect.blocked and "item" or nil)
+				button:SetAttribute("item1", not rect.blocked and ("item:" .. rect.id) or nil)
+			end
 			button:Show()
 			entry.bounds = rect
 		end
@@ -302,7 +323,11 @@ update = function(_, delta)
 	if elapsed < TRACK_INTERVAL then return end
 	elapsed = 0
 	sync()
-	if tracking then project(entries[3]) end
+	if tracking then
+		for _, entry in ipairs(entries) do
+			if ns.SmartFoodBuffEnabled(entry.kind) then project(entry) end
+		end
+	end
 end
 
 local function discover()

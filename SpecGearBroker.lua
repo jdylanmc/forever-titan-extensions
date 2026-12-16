@@ -40,10 +40,14 @@ function ns.ShowSpecGearMenu(frame)
 	MenuUtil.CreateContextMenu(frame, menu)
 end
 
+local function displayText()
+	local state = ns.SpecGearSnapshot()
+	return ns.SpecGearGroupName(state.group) .. " — " .. state.gear .. (state.pending and " (pending)" or "")
+end
+
 local function project()
 	if not object then return end
-	local state = ns.SpecGearSnapshot()
-	object.text = ns.SpecGearGroupName(state.group) .. " — " .. state.gear .. (state.pending and " (pending)" or "")
+	object.text = displayText()
 end
 
 local function register()
@@ -53,7 +57,7 @@ local function register()
 		if broker then
 			object = broker:GetDataObjectByName("ForeverMacroManagerSpecGear")
 				or broker:NewDataObject("ForeverMacroManagerSpecGear", {
-					type = "data source", label = "Doctor's Spec Swapping", icon = 136243,
+					type = "data source", label = "Spec", icon = 136243, text = displayText(),
 					OnTooltipShow = tooltip,
 					OnClick = function(frame, button)
 						if button == "LeftButton" then ns.ToggleSpecGear()
