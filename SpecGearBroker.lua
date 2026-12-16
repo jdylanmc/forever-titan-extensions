@@ -53,7 +53,7 @@ local function register()
 		if broker then
 			object = broker:GetDataObjectByName("ForeverMacroManagerSpecGear")
 				or broker:NewDataObject("ForeverMacroManagerSpecGear", {
-					type = "data source", label = "Doctor's Spec Swapping", icon = 136243,
+					type = "data source", label = "Spec:", icon = 136243,
 					OnTooltipShow = tooltip,
 					OnClick = function(frame, button)
 						if button == "LeftButton" then ns.ToggleSpecGear()
