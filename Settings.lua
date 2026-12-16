@@ -7,7 +7,7 @@ function ns.ShowBrokerMenu(frame)
 			if ns.SettingsCategory then Settings.OpenToCategory(ns.SettingsCategory:GetID()) end
 		end)
 		root:CreateButton("Best Food — additional choices", function() ns.ShowFoodChoiceMenu(frame) end)
-		root:CreateButton("Food Buffs — selection and priority", function() ns.ShowFoodBuffMenu(frame) end)
+		root:CreateButton("Best Water — Smart Food Buffs", function() ns.ShowWaterChoiceMenu(frame) end)
 		root:CreateButton("Best Bandage — target and settings", function() ns.ShowBandageMenu(frame) end)
 		root:CreateButton("Spec Swapping — optional gear", function() ns.ShowSpecGearMenu(frame) end)
 	end)
@@ -100,8 +100,8 @@ function ns.CreateSettings(parent, prefix)
 		control:SetScript("OnDragStart", function() ns.PickupSmartConsumable(kind) end)
 	end
 	local status = label("")
-	label("Food Buffs — account-wide selection, priority and Well Fed protection")
-	button("FoodBuffs", "Food Buffs — selection and priority", function(self) ns.ShowFoodBuffMenu(self) end)
+	label("Smart Food Buffs — independent, off by default; Titan clicks only")
+	button("WaterChoices", "Best Water — Smart Food Buffs", function(self) ns.ShowWaterChoiceMenu(self) end)
 	label("Spec Swapping — this character")
 	label("Toggle Primary / Secondary with the Spec Swapping Titan entry or /fmm-spec-swap.\n"
 		.. "Only this toggle equips the optional destination set, after confirmed talent activation.\n"
@@ -127,7 +127,7 @@ function ns.CreateSettings(parent, prefix)
 		gearControls[index] = control
 	end
 	local gearStatus = label("")
-	label("Titan: show, hide and position the five independent entries in Titan's plugin/bar settings.\n"
+	label("Titan: show, hide and position the four independent entries in Titan's plugin/bar settings.\n"
 		.. "Left-click a consumable entry outside combat to consume; right-click for settings.\n"
 		.. "Other broker displays offer consumable status/settings, not consumption. /dte opens this page.")
 	function panel:Refresh()

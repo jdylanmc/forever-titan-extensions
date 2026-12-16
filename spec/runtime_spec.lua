@@ -1,7 +1,7 @@
 local Packages = require("spec.support.packages")
 
 describe("standalone package and persistence", function()
-	it("runs alone with five brokers and owns all consumables without Macro Manager data", function()
+	it("runs alone with four brokers and no standalone Food Buffs registration", function()
 		local world = Packages.new()
 		local ns = world:loadPackage(".", "DoctorsTitanExtensions")
 		world:login()
@@ -13,7 +13,9 @@ describe("standalone package and persistence", function()
 		assert.equals(1, world.writes[1]); assert.equals(1, world.writes[2])
 		local count = 0
 		for _ in pairs(world.objects) do count = count + 1 end
-		assert.equals(5, count)
+		assert.equals(4, count)
+		assert.is_nil(world.objects.ForeverMacroManagerFoodBuffs)
+		assert.is_nil(world.named.ForeverMacroManagerTitanFoodBuffs)
 		assert.is_nil(world.objects.ForeverMacroManager)
 		assert.is_truthy(world.objects.ForeverMacroManagerBandage)
 		assert.is_nil(world.objects.ForeverMacroManagerRecruitment)
@@ -38,6 +40,38 @@ describe("standalone package and persistence", function()
 		assert.equals("Healing gear", reload.named.DoctorsTitanExtensionsGear2.text)
 		assert.is_nil(reload.env.DoctorsTitanExtensionsDB.legacyImported)
 		assert.is_true(ns.Ready)
+	end)
+
+	it("migrates compatible single choices off by default, preserving legacy settings and all macro bytes", function()
+		local legacy = { selected = { 249870, 13932 }, preventWhileBuffed = false }
+		local world = Packages.new({ foodBuffs = legacy })
+		local ns = world:loadPackage(".", "DoctorsTitanExtensions")
+		world:login()
+		local config = world.env.DoctorsTitanExtensionsDB.smartFoodBuffs
+		assert.equals(13932, config.food.selected)
+		assert.equals(249870, config.water.selected)
+		assert.is_false(config.food.enabled); assert.is_false(config.water.enabled)
+		assert.same({ 249870, 13932 }, legacy.selected)
+		assert.is_false(legacy.preventWhileBuffed)
+		local bodies, writes = {}, {}
+		for index, macro in ipairs(world.account) do
+			bodies[index], writes[index] = macro.body, world.writes[index]
+		end
+		ns.SetSmartFoodBuffEnabled("food", true)
+		ns.SetSmartFoodBuffEnabled("water", true)
+		ns.SetSmartFoodBuffEnabled("food", false)
+		ns.RefreshSmartConsumables()
+		for index, macro in ipairs(world.account) do
+			assert.equals(bodies[index], macro.body)
+			assert.equals(writes[index], world.writes[index])
+		end
+		local reload = Packages.new(world.env.DoctorsTitanExtensionsDB)
+		reload:loadPackage(".", "DoctorsTitanExtensions"); reload:login()
+		local restored = reload.env.DoctorsTitanExtensionsDB.smartFoodBuffs
+		assert.equals(13932, restored.food.selected)
+		assert.equals(249870, restored.water.selected)
+		assert.is_false(restored.food.enabled); assert.is_true(restored.water.enabled)
+		assert.is_nil(reload.objects.ForeverMacroManagerFoodBuffs)
 	end)
 
 	it("defaults bandages independently and persists target, icon and enable settings", function()

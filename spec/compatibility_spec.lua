@@ -230,7 +230,10 @@ describe("coordinated Macro Manager transition", function()
 			assert.equals(777, bandage.icon:GetTexture())
 			local count = 0
 			for _ in pairs(world.objects) do count = count + 1 end
-			assert.equals(7, count)
+			assert.equals(6, count)
+			assert.is_nil(world.objects.ForeverMacroManagerFoodBuffs)
+			assert.equals(13932, db.smartFoodBuffs.food.selected)
+			assert.is_false(db.smartFoodBuffs.food.enabled)
 			new.SetSmartConsumableSetting("foodPriority", "CONJURED")
 			assert.equals("RESTORATION", world.env.ForeverMacroManagerDB.smartConsumables.foodPriority)
 			world.objects.ForeverMacroManagerSpecGear.OnClick(world.env.UIParent, "LeftButton")

@@ -5,8 +5,6 @@ local entries = {
 		frameName = "TitanPanelForeverMacroManagerFoodButton" },
 	{ kind = "water", name = "ForeverMacroManagerWater", label = "Doctor's Best Water",
 		frameName = "TitanPanelForeverMacroManagerWaterButton" },
-	{ kind = "foodBuffs", name = "ForeverMacroManagerFoodBuffs", label = "Food Buffs",
-		frameName = "TitanPanelForeverMacroManagerFoodBuffsButton" },
 	{ kind = "bandage", name = "ForeverMacroManagerBandage", label = "Doctor's Best Bandage",
 		frameName = "TitanPanelForeverMacroManagerBandageButton" },
 }
@@ -22,25 +20,23 @@ local function number(value)
 end
 
 local function snapshot(entry, immediate)
-	if entry.kind == "foodBuffs" then return ns.FoodBuffSnapshot(immediate) end
-	return ns.SmartConsumableSnapshot(entry.kind, immediate)
+	return ns.TitanFoodBuffSnapshot(entry.kind, ns.SmartConsumableSnapshot(entry.kind, immediate), immediate)
 end
 
 local function selection(entry, immediate)
 	local state = snapshot(entry, immediate)
 	if not state or not state.enabled then return nil, "off" end
 	if state.pending then return nil, "pending (combat)" end
-	if state.inventoryProblem or (entry.kind ~= "foodBuffs" and state.problem) then return nil, "unavailable" end
+	if state.problem then return nil, "unavailable" end
 	if not number(state.id) or state.id <= 0 or state.id % 1 ~= 0
 		or not number(state.count) or state.count <= 0 then return nil, "none" end
 	return state
 end
 
 local function menu(entry, frame)
-	if entry.kind == "foodBuffs" then ns.ShowFoodBuffMenu(frame)
-	elseif entry.kind == "bandage" then ns.ShowBandageMenu(frame)
+	if entry.kind == "bandage" then ns.ShowBandageMenu(frame)
 	elseif entry.kind == "food" then ns.ShowFoodChoiceMenu(frame)
-	else ns.ShowBrokerMenu(frame) end
+	else ns.ShowWaterChoiceMenu(frame) end
 end
 
 local function buffText(state)
@@ -56,9 +52,9 @@ local function tooltip(tip, entry)
 	if item then
 		tip:SetItemByID(item.id)
 		tip:AddLine(entry.label .. ": selected x" .. item.count, 1, 1, 1)
-		local totalLabel = entry.kind == "foodBuffs" and "Total selected food in bags" or ("Total usable " .. entry.kind .. " in bags")
+		local totalLabel = "Total usable " .. (item.smartBuff and "normal " or "") .. entry.kind .. " in bags"
 		tip:AddLine(totalLabel .. ": x" .. item.totalCount
-			.. " (includes selected item).", 1, 1, 1, true)
+			.. (item.smartBuff and "." or " (includes selected item)."), 1, 1, 1, true)
 	else
 		local state = snapshot(entry)
 		if status == "none" and state and state.displayId then
@@ -69,15 +65,13 @@ local function tooltip(tip, entry)
 			tip:AddLine("Remembered display only; no consume action.", 1, 1, 1, true)
 		end
 	end
-	if entry.kind == "foodBuffs" then
-		local state = snapshot(entry)
-		tip:AddLine("Selected-food Well Fed: " .. buffText(state), 1, 1, 1)
-		tip:AddLine("Total counts only selected foods. Right-click: selection, priority and buff protection.", 1, 1, 1, true)
-		if state and state.blocked then tip:AddLine("Prevent use while buffed: use blocked.", 1, 1, 1) end
-		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
-	end
 	if entry.kind == "food" or entry.kind == "water" then
 		local state = snapshot(entry)
+		if state and state.smartBuff then
+			tip:AddLine("Chosen-food Well Fed: " .. buffText(state) .. " x" .. state.buffCount, 1, 1, 1)
+			tip:AddLine("Normal selection: x" .. state.normalCount .. " (" .. state.normalTotalCount .. ").", 1, 1, 1)
+			tip:AddLine(state.buffStatus, 1, 1, 1, true)
+		end
 		if entry.kind == "food" then
 			tip:AddLine("Right-click: add or remove individual restorative foods, including buff foods.", 1, 1, 1, true)
 		end
@@ -112,11 +106,11 @@ local function project(entry)
 	entry.object.icon = number(icon) and icon > 0 and icon % 1 == 0 and icon or ICON
 	local text = item and ("x" .. item.count .. " (" .. item.totalCount .. ")") or status
 	if status == "none" then text = "x0" end
-	if entry.kind == "foodBuffs" then
+	if state and state.smartBuff then
 		if item or status == "none" or status == "pending (combat)" then
-			text = "x" .. (state and state.count or 0) .. " (" .. (state and state.totalCount or 0) .. ")"
+			text = "x" .. state.normalCount .. " (" .. state.normalTotalCount .. ")"
 		end
-		text = text .. " [" .. buffText(state) .. "]"
+		text = text .. " [" .. buffText(state) .. " x" .. state.buffCount .. "]"
 	end
 	entry.object.text = text
 end
@@ -271,7 +265,9 @@ end
 
 local function sync()
 	local combat = InCombatLockdown()
-	local active = (not combat and hasFrames()) or hasFrame(entries[3])
+	local active = (not combat and hasFrames())
+		or (ns.SmartFoodBuffEnabled("food") and hasFrame(entries[1]))
+		or (ns.SmartFoodBuffEnabled("water") and hasFrame(entries[2]))
 	if active ~= tracking then
 		tracking, elapsed = active, 0
 		events:SetScript("OnUpdate", active and update or nil)
@@ -318,7 +314,11 @@ update = function(_, delta)
 	if elapsed < TRACK_INTERVAL then return end
 	elapsed = 0
 	sync()
-	if tracking then project(entries[3]) end
+	if tracking then
+		for _, entry in ipairs(entries) do
+			if ns.SmartFoodBuffEnabled(entry.kind) then project(entry) end
+		end
+	end
 end
 
 local function discover()
@@ -345,7 +345,7 @@ events:SetScript("OnEvent", function(_, event)
 	sync()
 	-- Titan creates existing broker frames in its login handler, which may run after ours.
 	if not tracking and not discoveryQueued and not InCombatLockdown()
-		and (entries[1].object or entries[2].object or entries[3].object or entries[4].object)
+		and (entries[1].object or entries[2].object or entries[3].object)
 		and (event == "ADDON_LOADED" or event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD") then
 		discoveryQueued = true
 		C_Timer.After(0, discover)

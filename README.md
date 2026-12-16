@@ -1,12 +1,11 @@
 # Doctor's Titan Extensions
 
-Five independent Titan Panel entries for **World of Warcraft: Forever**:
+Four independent Titan Panel entries for **World of Warcraft: Forever**:
 
 - **Best Food** and **Best Water**: strongest eligible carried restoration,
   conjured-first or restoration-first priority, counts, combined-item policy,
-  additional restorative-food choices and optional buff foods.
-- **Food Buffs**: selected foods in saved priority order, selected-food Well Fed
-  timer, counts and optional prevention while buffed.
+  additional restorative-food choices and independent optional **Smart Food Buffs**
+  submenus. Each chooses one carried buff consumable for Titan clicks only.
 - **Best Bandage**: strongest supported usable unlocked carried bandage at your
   First Aid rank; independent enable switch, always-self or living-friendly-
   target-otherwise-self mode, native item tooltip and `xN (Y)` counts.
@@ -24,14 +23,25 @@ only Titan gets secure native consume targets.
 
 Open `/dte` for account-wide food/water/bandage preferences and character gear mappings.
 Click or drag a consumable helper from settings to a Blizzard action bar.
-Right-click Food Buffs to select carried supported foods, reorder them and set
-buff protection. Show/hide/position entries in Titan's plugin/bar settings.
+Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
+carried consumable, then enable that entry's option (both default off).
+Water offers supported drinks/mana restoratives, including Sage's Tea; pure
+foods cannot serve as water. A missing chosen buff selects that consumable;
+an active matching buff selects normal restoration. Unavailable items/data or
+unreadable auras fall back with an explicit tooltip reason, never a guessed
+missing buff. The bar adds `[m:ss xB]`, `[No buff xB]` or `[Unavailable xB]`
+to normal selection counts; `B` counts the chosen buff item in bags. Icon and
+native tooltip identify the actual action. Disable to restore normal behavior;
+choice persists independently, including when depleted. **All macros stay normal.**
+Show/hide/position entries in Titan's plugin/bar settings.
 Left-click consumes outside combat. Hide does not disable a helper.
 
 Selection, cooldowns, range and target restrictions remain native checks.
 Combat never changes protected targets or macros; inventory updates wait until
 combat ends. Depleted/remembered items are display-only, never armed actions.
-Food Buffs fails closed when protected aura status is unreadable.
+Smart Food Buffs never spends a buff blindly when aura status is unreadable.
+If the normal selection is itself a buff food and aura status is unknown,
+there is no safe consume action.
 Bandage target conditions resolve natively on the hardware click. Cooldown,
 Recently Bandaged and range failures never retry or choose another patient.
 See [catalogue, targeting, secure contract and native acceptance](docs/bandages.md).
@@ -50,6 +60,11 @@ on each character whose gear mappings you want to import. At login, after all
 enabled addons load their saved variables, missing food/water/bandage, buff and character
 gear tables are copied once. Existing Doctor's preferences win; imports are not
 shared references and later edits do not sync backwards. Legacy data is retained.
+The standalone Food Buffs broker, menu entry and secure overlay are removed.
+The old ordered selection and prevention settings remain saved, harmlessly.
+On first upgrade, the first compatible legacy choice seeds each Smart Food Buffs
+submenu without enabling it; existing new choices win. Food/water broker and
+frame identities, Titan placement and all macro actions remain unchanged.
 Accounts that already imported food/water in v0.1.0 get a separate one-time
 bandage import: missing bandage settings, ownership records and the Shared
 helper identity are deep-copied without replacing existing Doctor's values.

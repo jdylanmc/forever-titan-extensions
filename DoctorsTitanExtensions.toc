@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Doctor's Titan Extensions
-## Notes: Best Food, Best Water, Best Bandage, Food Buffs and native spec swapping with optional equipment sets.
+## Notes: Best Food and Best Water with optional Smart Food Buffs, Best Bandage and native spec swapping with optional equipment sets.
 ## Author: Dylan McCurry
 ## Version: @project-version@
 ## X-Curse-Project-ID: 1864223

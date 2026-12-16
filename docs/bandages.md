@@ -121,7 +121,7 @@ Alternatives rejected: frozen combat item, blind multi-`/use` attempts,
 insecure item-use calls, combat attribute writes, moving combat overlays and a
 new fixed action-bar UI with weaker selection semantics. This is a conservative
 contract for this integration, not proof that all imaginable combat UIs are
-impossible. Food, Water and Food Buffs keep their existing secure combat hide.
+impossible. Food and Water (including Smart Food Buffs) keep their existing secure combat hide.
 
 ## Shared macro
 
@@ -168,7 +168,7 @@ Before native acceptance:
    then current selection and geometry recover after combat.
 7. Test direct slash refresh, Shared macro pickup, saved ownership across reload,
    edited/copied blocks, full macro storage and unsaved editor/picker deferral.
-8. Recheck Food, Water, Food Buffs and Spec / Gear unchanged.
+8. Recheck Food, Water, their optional Smart Food Buffs and Spec / Gear independently.
 
 Native testing was not available during authoring. Keep those results separate
 from mock test counts; source inspection alone cannot mark them passed.

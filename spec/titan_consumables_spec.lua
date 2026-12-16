@@ -39,6 +39,7 @@ local function setup(withTitan, withLibrary, saved)
 	end
 	ns.WatchSmartConsumables = function(listener) listeners[#listeners + 1] = listener end
 	ns.ShowBandageMenu = function(frame) world.menuFrame, world.bandageMenu = frame, true end
+	ns.ShowWaterChoiceMenu = function(frame) world.menuFrame = frame end
 	ns.ShowFoodChoiceMenu = function(frame) world.menuFrame, world.foodChoiceMenu = frame, true end
 	ns.AnnouncementConfig = { enabled = true, output = "AUTO" }
 	ns.AnnouncementNotice = function(message) world.messages[#world.messages + 1] = message end
@@ -62,6 +63,8 @@ local function setup(withTitan, withLibrary, saved)
 	env.ShowMacroFrame = function() world.macroOpens = (world.macroOpens or 0) + 1 end
 	env.GameTooltip.SetItemByID = function(self, id) self.item = id end
 	env.GameTooltip.GetOwner = function(self) return self.owner end
+	env.GameTooltip.lines = {}
+	env.GameTooltip.AddLine = function(self, line) self.lines[#self.lines + 1], self.line = line, line end
 	for _, key in ipairs({ "UseItemByName", "UseAction", "RunMacroText", "CastSpellByName",
 		"GetNumMacros", "GetMacroInfo", "CreateMacro", "EditMacro", "DeleteMacro" }) do
 		env[key] = function() error("Titan actions must not call " .. key) end
@@ -251,6 +254,243 @@ local function managedFood(world)
 	world.namespace.RefreshSmartConsumables()
 end
 
+local function smartWorld()
+	local world = setup(false)
+	managedFood(world)
+	world:buffFoods({ [117] = 2, [159] = 5, [13932] = 4, [249870] = 3 })
+	world.namespace.RefreshSmartConsumables()
+	return world, world.namespace
+end
+
+local function enableBuff(world, kind, id)
+	assert.is_true(world.namespace.SetSmartFoodBuffChoice(kind, id))
+	assert.is_true(world.namespace.SetSmartFoodBuffEnabled(kind, true))
+	world:titan(kind)
+end
+
+local function menuRoot()
+	local root = { rows = {} }
+	function root:CreateTitle(label) self.rows[#self.rows + 1] = { label = label } end
+	function root:CreateButton(label, action)
+		local row = menuRoot()
+		row.label, row.action = label, action
+		self.rows[#self.rows + 1] = row
+		return row
+	end
+	function root:CreateCheckbox(label, checked, action)
+		local row = { label = label, checked = checked, action = action }
+		self.rows[#self.rows + 1] = row
+		return row
+	end
+	root.CreateRadio = root.CreateCheckbox
+	return root
+end
+
+describe("Titan Smart Food Buffs", function()
+	for _, example in ipairs({
+		{ kind = "food", buff = 13932, normal = 117, spell = 1249519 },
+		{ kind = "water", buff = 249870, normal = 159, spell = 1249927 },
+	}) do
+		it("uses only the chosen missing " .. example.kind .. " buff and returns to normal when active", function()
+			local world = smartWorld()
+			enableBuff(world, example.kind, example.buff)
+			world.auras[19705] = { spellId = 19705, expirationTime = 900 }
+			world:event("UNIT_AURA", "player")
+			world:tick()
+			local button = world:button(example.kind)
+			assert.equals(button.nativeClick, button.scripts.OnClick)
+			world:click(example.kind)
+			assert.equals("item:" .. example.buff, world.used)
+			assert.equals(example.buff + 100000, world:object(example.kind).icon)
+			world.used = nil
+			world.auras[example.spell] = { spellId = example.spell, expirationTime = 120 }
+			world:event("UNIT_AURA", "player")
+			world:tick()
+			world:click(example.kind)
+			assert.equals("item:" .. example.normal, world.used)
+			assert.equals(example.normal + 100000, world:object(example.kind).icon)
+			world:object(example.kind).OnTooltipShow(world.env.GameTooltip)
+			assert.equals(example.normal, world.env.GameTooltip.item)
+			assert.matches("chosen buff active", table.concat(world.env.GameTooltip.lines, "\n"))
+			world.now = 120
+			world:tick()
+			world:click(example.kind)
+			assert.equals("item:" .. example.buff, world.used)
+		end)
+	end
+
+	local fallbacks = {
+		{ "not in bags", function(w) w.counts[13932] = 0; w.bags[0] = { 117, 159, 249870 } end },
+		{ "unusable", function(w) w.items[13932].unusable = true end },
+		{ "item data unavailable", function(w) w.items[13932].loading = true end },
+		{ "unusable", function(w) w.items[13932].level = 80 end },
+		{ "ineligible", function(w) w.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.selected = 249870 end },
+		{ "aura unavailable", function(w) w.env.C_UnitAuras = nil end },
+		{ "aura unavailable", function(w) w.env.C_UnitAuras.GetPlayerAuraBySpellID = function() error("restricted") end end },
+		{ "aura unavailable", function(w)
+			w.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
+			w.secrets[w.auras[1249519]] = true
+		end },
+		{ "aura unavailable", function(w) w.auras[1249519] = { spellId = 19705, expirationTime = 120 } end },
+		{ "aura unavailable", function(w) w.auras[1249519] = { spellId = 1249519, expirationTime = math.huge } end },
+		{ "aura unavailable", function(w) w.auras[1249519] = { spellId = 1249519 } end },
+		{ "aura unavailable", function(w) w.auras[1249519] = { spellId = 1249519, expirationTime = 0 } end },
+		{ "aura unavailable", function(w)
+			w.auras[1249519] = { spellId = 1249519, expirationTime = 120 }; w.secrets[120] = true
+		end },
+		{ "aura unavailable", function(w) w.env.C_UnitAuras.GetPlayerAuraBySpellID = function() return false end end },
+	}
+	for index, scenario in ipairs(fallbacks) do
+		it("falls back explicitly for " .. scenario[1] .. " (" .. index .. ") without a blind buff click", function()
+			local world = smartWorld()
+			enableBuff(world, "food", 13932)
+			scenario[2](world)
+			world:click("food")
+			assert.is_nil(world.used, "Changed projected item disarms before native dispatch")
+			world:tick()
+			world:click("food")
+			assert.equals("item:117", world.used)
+			world:object("food").OnTooltipShow(world.env.GameTooltip)
+			local lines = table.concat(world.env.GameTooltip.lines, "\n")
+			assert.matches(scenario[1], lines)
+			assert.equals(117, world.env.GameTooltip.item)
+			if scenario[1] == "aura unavailable" then
+				assert.matches("Unavailable", world:object("food").text)
+				assert.is_nil(lines:find("Chosen buff missing", 1, true))
+			end
+		end)
+	end
+
+	it("keeps independent choices, normal metrics, defaults and reversible enable switches", function()
+		local world, ns = smartWorld()
+		assert.is_false(world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.enabled)
+		assert.is_false(world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.water.enabled)
+		enableBuff(world, "food", 13932)
+		enableBuff(world, "water", 249870)
+		assert.equals("x2 (2) [No buff x4]", world:object("food").text)
+		assert.equals("x5 (5) [No buff x3]", world:object("water").text)
+		world.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
+		world:event("UNIT_AURA", "player"); world:tick()
+		world:click("water")
+		assert.equals("item:249870", world.used, "Unrelated food choice's aura cannot block water")
+		ns.SetSmartFoodBuffEnabled("food", false)
+		assert.equals("x2 (2)", world:object("food").text)
+		assert.equals("item:249870", world:button("water").attributes.item1)
+		world:buffFoods({ [117] = 2, [159] = 5 })
+		assert.equals(13932, world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.selected)
+		assert.equals(249870, world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.water.selected)
+		local reload = setup(false, true, world.env.DoctorsTitanExtensionsDB)
+		managedFood(reload)
+		assert.is_false(reload.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.enabled)
+		assert.is_true(reload.env.DoctorsTitanExtensionsDB.smartFoodBuffs.water.enabled)
+		assert.equals(13932, reload.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.selected)
+	end)
+
+	it("isolates a different selected item's restricted aura and fails closed when normal food is also a buff", function()
+		local world, ns = smartWorld()
+		enableBuff(world, "food", 13932)
+		enableBuff(world, "water", 249870)
+		world.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
+		world.secrets[world.auras[1249519]] = true
+		world:event("UNIT_AURA", "player"); world:tick()
+		world:click("water")
+		assert.equals("item:249870", world.used)
+		world.used = nil
+		ns.SetExtraFoodSelected(13932, true)
+		assert.equals(13932, ns.SmartConsumableSnapshot("food").id)
+		world:tick(); world:click("food")
+		assert.is_nil(world.used)
+		assert.is_nil(world:button("food").attributes.item1)
+		world:object("food").OnTooltipShow(world.env.GameTooltip)
+		assert.matches("no safe consume action", table.concat(world.env.GameTooltip.lines, "\n"))
+		ns.SetSmartFoodBuffEnabled("food", false)
+		world:click("food")
+		assert.equals("item:13932", world.used, "Disabled policy fully restores normal food")
+	end)
+
+	it("shows no-choice and failed inventory fallbacks without claiming a missing buff", function()
+		local world, ns = smartWorld()
+		ns.SetSmartFoodBuffEnabled("food", true); world:titan("food")
+		world:click("food")
+		assert.equals("item:117", world.used)
+		world:object("food").OnTooltipShow(world.env.GameTooltip)
+		assert.matches("no buff consumable chosen", table.concat(world.env.GameTooltip.lines, "\n"))
+		world.used = nil
+		ns.SetSmartFoodBuffChoice("food", 13932)
+		world.env.C_Container.GetContainerNumSlots = function() error("inventory unavailable") end
+		world:click("food")
+		assert.is_nil(world.used)
+		assert.is_nil(world:button("food").attributes.item1)
+		world:object("food").OnTooltipShow(world.env.GameTooltip)
+		assert.matches("inventory unavailable", table.concat(world.env.GameTooltip.lines, "\n"))
+	end)
+
+	it("exposes bag-only eligible choices under both real right-click menus", function()
+		local world = smartWorld()
+		world.items[13935], world.counts[13935] = { name = "Unusable Salmon", unusable = true }, 1
+		world.bags[0][#world.bags[0] + 1] = 13935
+		world:titan("food"); world:titan("water")
+		for _, kind in ipairs({ "food", "water" }) do
+			world:click(kind, "RightButton")
+			local root = menuRoot()
+			world.menuGenerator(nil, root)
+			local submenu = root.rows[2]
+			assert.equals("Smart Food Buffs", submenu.label)
+			assert.is_false(submenu.rows[1].checked())
+			assert.equals(3, #submenu.rows)
+			local choice = submenu.rows[3]
+			assert.equals(kind == "food" and "Food 13932 x4" or "Food 249870 x3", choice.label)
+			choice.action()
+			assert.is_true(choice.checked())
+			submenu.rows[1].action()
+			assert.is_true(submenu.rows[1].checked())
+			assert.is_nil(world.used, "Right-click never consumes")
+		end
+	end)
+
+	it("recovers loaded metadata through the existing item-data event and ignores obsolete ghost geometry", function()
+		local world = smartWorld()
+		enableBuff(world, "water", 249870)
+		world.items[249870].loading = true
+		world:event("ITEM_DATA_LOAD_RESULT", 249870, false); world:tick()
+		assert.equals("item:159", world:button("water").attributes.item1)
+		world.items[249870].loading = false
+		world:event("ITEM_DATA_LOAD_RESULT", 249870, true); world:tick()
+		assert.equals("item:249870", world:button("water").attributes.item1)
+		world:titan("foodBuffs").left = world.titanFrames.water.left
+		world:tick(); world:click("water")
+		assert.equals("item:249870", world.used)
+		assert.is_nil(world:object("foodBuffs"))
+		assert.is_nil(world:button("foodBuffs"))
+	end)
+
+	it("resolves queued bag changes before click and keeps combat fail-closed with cached expiry", function()
+		local world = smartWorld()
+		enableBuff(world, "water", 249870)
+		world.counts[249870], world.bags[0] = 0, { 117, 159, 13932 }
+		world:event("BAG_UPDATE_DELAYED")
+		world:click("water")
+		assert.is_nil(world.used)
+		world:tick(); world:click("water")
+		assert.equals("item:159", world.used)
+		world.used = nil
+		world.auras[1249927] = { spellId = 1249927, expirationTime = 120 }
+		world:event("UNIT_AURA", "player"); world:tick()
+		local mutations, bags = world.mutations, world.bagScans
+		world.combat = true; world:event("PLAYER_REGEN_DISABLED")
+		world:tick(0)
+		local reads = world.auraReads
+		world.now = 60; world:tick()
+		assert.matches("1:00 x0", world:object("water").text)
+		world.now = 120; world:tick(); world:click("water")
+		assert.matches("No buff x0", world:object("water").text)
+		assert.is_nil(world.used)
+		assert.equals(mutations, world.mutations)
+		assert.equals(bags, world.bagScans)
+		assert.equals(reads, world.auraReads)
+	end)
+end)
+
 describe("independent Titan secure consumables", function()
 	for _, example in ipairs({
 		{ kind = "water", id = 159, restock = 18300 },
@@ -303,32 +543,6 @@ describe("independent Titan secure consumables", function()
 			assert.is_nil(reload:button(kind).attributes.type1)
 		end)
 	end
-
-	it("keeps Food Buffs memory display-only across empty reload and removes deselected identities", function()
-		local world = setup(false)
-		world:buffFoods({ [13932] = 4 }, { 13932, 249870 })
-		world:titan("foodBuffs")
-		world.counts[13932] = 0
-		world:click("foodBuffs")
-		assert.is_nil(world.used)
-		assert.is_nil(world:button("foodBuffs").attributes.type1)
-		world:buffFoods({})
-		assert.equals("x0 (0) [No buff]", world:object("foodBuffs").text)
-		assert.equals(113932, world:object("foodBuffs").icon)
-		local reload = setup(false, true, world.env.DoctorsTitanExtensionsDB)
-		reload.env.C_Item.GetItemIconByID = function() return nil end
-		reload:titan("foodBuffs")
-		assert.equals(113932, reload:object("foodBuffs").icon)
-		assert.equals("x0 (0) [No buff]", reload:object("foodBuffs").text)
-		assert.is_nil(reload:button("foodBuffs"))
-		reload.namespace.SetFoodBuffSelected(13932, false)
-		assert.equals(134400, reload:object("foodBuffs").icon)
-		assert.is_nil(reload.namespace.FoodBuffSnapshot().displayId)
-		reload:buffFoods({ [249870] = 2 }, { 249870 })
-		assert.equals("x2 (2) [No buff]", reload:object("foodBuffs").text)
-		reload:click("foodBuffs")
-		assert.equals("item:249870", reload.used)
-	end)
 
 	it("keeps last-food x0 across reload entirely separate from native consume targets", function()
 		local world = setup(false)
@@ -400,526 +614,6 @@ describe("independent Titan secure consumables", function()
 				assert.equals(snapshots, world.snapshots or 0)
 			end
 		end
-	end)
-
-	describe("Food Buffs native entry", function()
-		it("projects cached countdown and expiry during combat at bounded cadence without protected or query work", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			assert.equals("x4 (4) [2:00]", world:object("foodBuffs").text)
-			world.combat = true
-			world:event("PLAYER_REGEN_DISABLED")
-			world:tick(0)
-			local mutations, reads, bags = world.mutations, world.auraReads, world.bagScans
-			local geometry, snapshots = world.geometryReads, world.snapshots
-			world.now = 60
-			for _ = 1, 3 do world:tick(0.05) end
-			assert.equals("x4 (4) [2:00]", world:object("foodBuffs").text)
-			world:tick(0.05)
-			assert.equals("x4 (4) [1:00]", world:object("foodBuffs").text)
-			world.now = 120
-			world:tick()
-			assert.equals("x4 (4) [No buff]", world:object("foodBuffs").text)
-			assert.equals(mutations, world.mutations)
-			assert.equals(reads, world.auraReads)
-			assert.equals(bags, world.bagScans)
-			assert.equals(geometry, world.geometryReads)
-			assert.equals(snapshots, world.snapshots)
-			assert.is_false(world:button("foodBuffs"):IsVisible())
-		end)
-
-		it("coalesces combat aura bursts without bag scans or protected writes, then projects only cached time", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			world.combat = true
-			world:event("PLAYER_REGEN_DISABLED")
-			world:tick(0)
-			local mutations, reads, bags = world.mutations, world.auraReads, world.bagScans
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
-			for _ = 1, 100 do world:event("UNIT_AURA", "player") end
-			assert.equals(reads, world.auraReads)
-			world:tick(0)
-			assert.equals(reads + 1, world.auraReads)
-			assert.equals("x4 (4) [2:00]", world:object("foodBuffs").text)
-			world.now = 60
-			world:tick()
-			assert.equals("x4 (4) [1:00]", world:object("foodBuffs").text)
-			world.now = 120
-			world:tick()
-			assert.equals("x4 (4) [No buff]", world:object("foodBuffs").text)
-			assert.equals(reads + 1, world.auraReads)
-			assert.equals(bags, world.bagScans)
-			assert.equals(mutations, world.mutations)
-		end)
-
-		it("checks a queued matching aura synchronously at native PreClick and cancels the queued duplicate", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			local reads, bags = world.auraReads, world.bagScans
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
-			for _ = 1, 100 do world:event("UNIT_AURA", "player") end
-			assert.equals(reads, world.auraReads)
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-			assert.is_nil(world:button("foodBuffs").attributes.type1)
-			assert.equals(reads + 1, world.auraReads)
-			local currentBags = world.bagScans
-			assert.is_true(currentBags > bags)
-			world:tick()
-			assert.equals("x4 (4) [2:00]", world:object("foodBuffs").text)
-			assert.equals(reads + 1, world.auraReads)
-			assert.equals(currentBags, world.bagScans)
-		end)
-
-		it("stops combat-only visual tracking when the Food Buffs entry disappears", function()
-			local world = setup()
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			world.combat = true
-			world:event("PLAYER_REGEN_DISABLED")
-			world:remove("foodBuffs")
-			world:tick()
-			assert.is_nil(world.titanEvents.scripts.OnUpdate)
-			local mutations, reads, bags, snapshots = world.mutations, world.auraReads, world.bagScans, world.snapshots
-			for _ = 1, 200 do world:tick(0.05) end
-			assert.equals(mutations, world.mutations)
-			assert.equals(reads, world.auraReads)
-			assert.equals(bags, world.bagScans)
-			assert.equals(snapshots, world.snapshots)
-		end)
-
-		local unavailableCases = {
-			{ "missing API", function(w) w.env.C_UnitAuras = nil end },
-			{ "throwing API", function(w)
-				w.env.C_UnitAuras.GetPlayerAuraBySpellID = function() error("unavailable") end
-			end },
-			{ "restricted aura", function(w) w.secrets[w.auras[1249519]] = true end },
-			{ "restricted expiration", function(w) w.secrets[120] = true end },
-			{ "false response", function(w)
-				w.env.C_UnitAuras.GetPlayerAuraBySpellID = function() return false end
-			end },
-			{ "wrong identity", function(w) w.auras[1249519].spellId = 19705 end },
-			{ "missing expiration", function(w) w.auras[1249519].expirationTime = nil end },
-			{ "nonexpiring response", function(w) w.auras[1249519].expirationTime = 0 end },
-			{ "nonfinite expiration", function(w) w.auras[1249519].expirationTime = math.huge end },
-		}
-		for _, scenario in ipairs(unavailableCases) do
-			it("distinguishes " .. scenario[1] .. " from absence, fails closed, and recovers after an empty query", function()
-				local world = setup(false)
-				world:buffFoods({ [13932] = 4 }, { 13932 })
-				world.auras[1249519] = { spellId = 1249519, expirationTime = 120 }
-				world:event("UNIT_AURA", "player")
-				world:titan("foodBuffs")
-				assert.equals("x4 (4) [2:00]", world:object("foodBuffs").text)
-				scenario[2](world)
-				world:event("UNIT_AURA", "player")
-				world:tick(0)
-				assert.equals("x4 (4) [Unavailable]", world:object("foodBuffs").text)
-				assert.is_false(world.namespace.FoodBuffSnapshot().auraAvailable)
-				world:click("foodBuffs")
-				assert.is_nil(world.used)
-				assert.is_nil(world:button("foodBuffs").attributes.item1)
-				world.namespace.SetFoodBuffPrevention(false)
-				world:click("foodBuffs")
-				assert.equals("item:13932", world.used)
-				assert.equals("x4 (4) [Unavailable]", world:object("foodBuffs").text)
-				world.used = nil
-				world.env.C_UnitAuras = { GetPlayerAuraBySpellID = function() return nil end }
-				world:event("UNIT_AURA", "player")
-				world.namespace.SetFoodBuffPrevention(true)
-				assert.is_true(world.namespace.FoodBuffSnapshot().auraAvailable)
-				assert.is_nil(world.namespace.FoodBuffSnapshot().problem)
-				assert.equals("x4 (4) [No buff]", world:object("foodBuffs").text)
-				world:click("foodBuffs")
-				assert.equals("item:13932", world.used)
-			end)
-		end
-
-		it("projects an unavailable immediate PreClick query without claiming the prior buff expired", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			world.env.C_UnitAuras.GetPlayerAuraBySpellID = function() error("query failed") end
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-			world:tick()
-			assert.equals("x4 (4) [Unavailable]", world:object("foodBuffs").text)
-			assert.is_false(world.namespace.FoodBuffSnapshot().auraAvailable)
-		end)
-
-		it("chooses in saved priority order and totals only selected bag units, deduplicating stacks", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 7, [13932] = 11, [13935] = 25 }, { 249870, 13932 })
-			world.bags[0][#world.bags[0] + 1] = 249870
-			world:event("BAG_UPDATE_DELAYED")
-			world:titan("foodBuffs")
-			assert.equals("x7 (18) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:249870", world.used)
-			assert.is_true(world.namespace.MoveFoodBuff(13932, -1))
-			assert.equals("x11 (18) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:13932", world.used)
-			assert.is_true(world.namespace.SetFoodBuffSelected(13932, false))
-			assert.equals("x7 (7) [No buff]", world:object("foodBuffs").text)
-		end)
-
-		it("retains ordered depleted choices and protection policy across a real namespace reload", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 7, [13932] = 11 }, { 13932, 249870 })
-			world.namespace.SetFoodBuffPrevention(false)
-			local saved = world.env.DoctorsTitanExtensionsDB
-			assert.same({ foodBuffs = { selected = { 13932, 249870 }, preventWhileBuffed = false,
-				lastFood = 13932, lastFoodIcon = 113932 } }, saved)
-			local reloaded = setup(false, true, saved)
-			reloaded:buffFoods({ [249870] = 4 })
-			reloaded:titan("foodBuffs")
-			assert.equals("x4 (4) [No buff]", reloaded:object("foodBuffs").text)
-			reloaded:click("foodBuffs")
-			assert.equals("item:249870", reloaded.used)
-			assert.same({ 13932, 249870 }, saved.foodBuffs.selected)
-			assert.is_false(saved.foodBuffs.preventWhileBuffed)
-			reloaded:buffFoods({ [249870] = 4, [13932] = 2 })
-			reloaded:click("foodBuffs")
-			assert.equals("item:13932", reloaded.used)
-		end)
-
-		it("rejects invalid saved IDs and duplicate assignments without changing restoration settings", function()
-			local saved = { smartConsumables = { buffFood = false },
-				foodBuffs = { selected = { 249870, 249870, "13932", 117, 13932 }, preventWhileBuffed = "yes" } }
-			local world = setup(false, true, saved)
-			assert.same({ 249870, 13932 }, saved.foodBuffs.selected)
-			assert.is_true(saved.foodBuffs.preventWhileBuffed)
-			assert.is_false(world.namespace.SetFoodBuffSelected(117, true))
-			assert.is_false(world.namespace.SetFoodBuffSelected(13935, true))
-			assert.is_false(world.namespace.MoveFoodBuff(249870, -1))
-			assert.is_false(world.namespace.MoveFoodBuff(249870, 3))
-			assert.same({ buffFood = false }, saved.smartConsumables)
-			world:titan("food")
-			world:titan("water")
-			assert.equals("x2 (12)", world:object("food").text)
-			assert.equals("x25 (40)", world:object("water").text)
-			world:click("food")
-			assert.equals("item:117", world.used)
-			world:click("water")
-			assert.equals("item:159", world.used)
-		end)
-
-		it("skips unusable or above-level selections for action, but counts their selected bag units", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 3, [13932] = 4, [13935] = 8 }, { 249870, 13932 })
-			world.items[249870].level = 80
-			world:event("BAG_UPDATE_DELAYED")
-			world:titan("foodBuffs")
-			assert.equals("x4 (7) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:13932", world.used)
-			world.items[13932].unusable = true
-			world:event("BAG_UPDATE_DELAYED")
-			world:tick(0)
-			assert.equals("x0 (7) [No buff]", world:object("foodBuffs").text)
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-		end)
-
-		it("tracks only selected granted auras, never eating, cast IDs, shared experience or unrelated Well Fed", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 3, [13932] = 4 }, { 249870 })
-			for _, spell in ipairs({ 1137, 1249925, 1249519, 1243969, 19705 }) do
-				world.auras[spell] = { spellId = spell, expirationTime = 900 }
-			end
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			assert.equals("x3 (3) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:249870", world.used)
-			world.used = nil
-			world.auras[1249927] = { spellId = 1249927, expirationTime = 900 }
-			world:event("UNIT_AURA", "player")
-			world:tick(0)
-			assert.equals("x3 (3) [15:00]", world:object("foodBuffs").text)
-			assert.is_true(world:button("foodBuffs"):IsVisible())
-			assert.is_nil(world:button("foodBuffs").attributes.type1)
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-		end)
-
-		it("rechecks a newly arrived matching aura at PreClick before the delayed aura event", function()
-			local world = setup()
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			assert.equals("item:13932", world:button("foodBuffs").attributes.item1)
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 900 }
-			world:tick(0.01)
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-			world:tick()
-			assert.equals("x4 (4) [15:00]", world:object("foodBuffs").text)
-			world:click("food")
-			assert.equals("item:117", world.used)
-		end)
-
-		it("allows intentional native refresh when protection is disabled and leaves right-click available", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 900 }
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			local button = world:button("foodBuffs")
-			assert.equals(button.nativeClick, button.scripts.OnClick)
-			world:click("foodBuffs", "RightButton")
-			assert.equals(button, world.menuFrame)
-			assert.is_nil(world.used)
-			world.namespace.SetFoodBuffPrevention(false)
-			world:click("foodBuffs")
-			assert.equals("item:13932", world.used)
-			world.used = nil
-			world.namespace.SetFoodBuffPrevention(true)
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-			assert.equals("x4 (4) [15:00]", world:object("foodBuffs").text)
-		end)
-
-		it("keeps a selected matching aura visible after all food depletes, then expires without an aura event", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 1 }, { 13932 })
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 61 }
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			world:buffFoods({})
-			assert.equals("x0 (0) [1:01]", world:object("foodBuffs").text)
-			assert.is_false(world:button("foodBuffs"):IsVisible())
-			local reads, bags = world.auraReads, world.bagScans
-			world.now = 60.5
-			world:tick()
-			assert.equals("x0 (0) [0:01]", world:object("foodBuffs").text)
-			world.now = 61
-			world:tick()
-			assert.equals("x0 (0) [No buff]", world:object("foodBuffs").text)
-			assert.equals(reads, world.auraReads)
-			assert.equals(bags, world.bagScans)
-		end)
-
-		it("ignores expired grants and rearms a carried food without a removal event", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 3 }, { 249870 })
-			world.auras[1249927] = { spellId = 1249927, expirationTime = 2 }
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-			world.now = 2
-			world:tick()
-			assert.equals("x3 (3) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:249870", world.used)
-		end)
-
-		it("requests unloaded metadata once, then includes it on the existing data event", function()
-			local world = setup(false)
-			world.items[249870] = { name = "Sage's Tea", loading = true }
-			world:buffFoods({ [249870] = 3 }, { 249870 })
-			world:titan("foodBuffs")
-			world:object("foodBuffs").OnTooltipShow(world.env.GameTooltip)
-			assert.equals("x0 (3) [No buff]", world:object("foodBuffs").text)
-			assert.same({ 249870 }, world.itemRequests)
-			world.items[249870].loading = false
-			world:event("ITEM_DATA_LOAD_RESULT", 249870, true)
-			world:tick(0)
-			assert.equals("x3 (3) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:249870", world.used)
-		end)
-
-		it("clears unsafe inventory actions on a scan failure but retains a readable selected buff", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 600 }
-			world.env.C_Container.GetContainerNumSlots = function() error("unavailable") end
-			world:event("BAG_UPDATE_DELAYED")
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			assert.equals("unavailable [10:00]", world:object("foodBuffs").text)
-			assert.is_false(world:button("foodBuffs"):IsVisible())
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-			assert.matches("inventory unavailable", world.namespace.FoodBuffSnapshot().problem)
-			assert.is_nil(world.used)
-		end)
-
-		it("accepts a matching buff from a depleted selected alternative and forgets it on deselection", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 2, [13932] = 1 }, { 249870, 13932 })
-			world:buffFoods({ [249870] = 2 })
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 600 }
-			world:event("UNIT_AURA", "player")
-			world:titan("foodBuffs")
-			assert.equals("x2 (2) [10:00]", world:object("foodBuffs").text)
-			world.namespace.SetFoodBuffSelected(13932, false)
-			assert.equals("x2 (2) [No buff]", world:object("foodBuffs").text)
-			world:click("foodBuffs")
-			assert.equals("item:249870", world.used)
-		end)
-
-		it("fails closed for missing, restricted, unreadable or nonexpiring aura data, with an explicit opt-out", function()
-			for _, change in ipairs({
-				function(w) w.env.C_UnitAuras = nil end,
-				function(w) w.env.C_UnitAuras.GetPlayerAuraBySpellID = function() error("unavailable") end end,
-				function(w) w.auras[1249519] = { spellId = 1249519 }; end,
-				function(w) w.auras[1249519] = { spellId = 1249519, expirationTime = 0 } end,
-				function(w) w.auras[1249519] = { spellId = 1249519, expirationTime = 900 }; w.secrets[900] = true end,
-			}) do
-				local world = setup(false)
-				world:buffFoods({ [13932] = 4 }, { 13932 })
-				change(world)
-				world:titan("foodBuffs")
-				world:click("foodBuffs")
-				assert.is_nil(world.used)
-				assert.is_nil(world:button("foodBuffs").attributes.item1)
-				world.namespace.SetFoodBuffPrevention(false)
-				world:click("foodBuffs")
-				assert.equals("item:13932", world.used)
-			end
-		end)
-
-		it("rejects depleted and newly reprioritized stale item targets at native PreClick", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 2, [13932] = 4 }, { 249870, 13932 })
-			world:titan("foodBuffs")
-			world.counts[249870] = 0
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-			world:tick()
-			world:click("foodBuffs")
-			assert.equals("item:13932", world.used)
-			assert.equals("x4 (4) [No buff]", world:object("foodBuffs").text)
-		end)
-
-		it("disarms every overlapping pair across all three targets, including an empty entry rectangle", function()
-			for _, other in ipairs({ "food", "water" }) do
-				local world = setup()
-				world:buffFoods({ [13932] = 4 }, { 13932 })
-				world:titan("foodBuffs")
-				world.titanFrames[other].left = 520
-				if other == "water" then world.items.water.count = 0 end
-				world:click("foodBuffs")
-				assert.is_nil(world.used)
-				world:tick()
-				assert.is_nil(world:button("foodBuffs").attributes.item1)
-				assert.is_nil(world:button(other).attributes.item1)
-				local independent = other == "food" and "water" or "food"
-				world:click(independent)
-				assert.equals("item:" .. world.items[independent].id, world.used)
-				world.titanFrames[other]:Hide()
-				world:tick()
-				world:click("foodBuffs")
-				assert.equals("item:13932", world.used)
-			end
-		end)
-
-		it("disarms all three overlapping targets before native dispatch", function()
-			local world = setup()
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			world.titanFrames.food.left, world.titanFrames.water.left = 500, 500
-			for _, kind in ipairs({ "food", "water", "foodBuffs" }) do
-				world:click(kind)
-				assert.is_nil(world.used)
-				assert.is_nil(world:button(kind).attributes.item1)
-			end
-		end)
-
-		it("defers secure changes during combat and resumes the current policy and inventory afterward", function()
-			local world = setup(false)
-			world:buffFoods({ [13932] = 4 }, { 13932 })
-			world:titan("foodBuffs")
-			local mutations = world.mutations
-			world.combat = true
-			world:event("PLAYER_REGEN_DISABLED")
-			world:buffFoods({})
-			world.auras[1249519] = { spellId = 1249519, expirationTime = 900 }
-			world:event("UNIT_AURA", "player")
-			world.namespace.SetFoodBuffPrevention(false)
-			world:click("foodBuffs")
-			assert.is_nil(world.used)
-			assert.equals(mutations, world.mutations)
-			assert.is_not_nil(world.titanEvents.scripts.OnUpdate)
-			world.combat = false
-			world:event("PLAYER_REGEN_ENABLED")
-			world:tick(0)
-			assert.equals("x0 (0) [15:00]", world:object("foodBuffs").text)
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-		end)
-
-		it("has no idle bag, aura or snapshot loop without any native entries", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 4 }, { 249870 })
-			world:tick()
-			local reads, bags, snapshots = world.auraReads, world.bagScans, world.snapshots
-			for _ = 1, 200 do world:tick(0.05) end
-			assert.equals(reads, world.auraReads)
-			assert.equals(bags, world.bagScans)
-			assert.equals(snapshots, world.snapshots)
-			assert.is_nil(world.timers)
-			assert.is_nil(world.titanEvents.scripts.OnUpdate)
-			world:titan("foodBuffs")
-			world:event("PLAYER_ENTERING_WORLD")
-			world:tick(0)
-			local activeReads, activeBags = world.auraReads, world.bagScans
-			for _ = 1, 20 do world:tick(0.05) end
-			assert.equals(activeReads, world.auraReads)
-			assert.equals(activeBags, world.bagScans)
-			world:remove("foodBuffs")
-			world:tick()
-			assert.is_nil(world.titanEvents.scripts.OnUpdate)
-			assert.is_nil(world:button("foodBuffs").attributes.item1)
-		end)
-
-		it("provides inventory selection, priority and the protection toggle on both right-click surfaces", function()
-			local world = setup(false)
-			world:buffFoods({ [249870] = 3, [13932] = 4, [117] = 20 })
-			world:titan("foodBuffs")
-			world:object("foodBuffs").OnClick(world.titanFrames.foodBuffs, "RightButton")
-			local function root()
-				local result = { rows = {} }
-				function result:CreateTitle(label) self.rows[#self.rows + 1] = { label = label } end
-				function result:CreateButton(label, action)
-					local row = root()
-					row.label, row.action = label, action
-					self.rows[#self.rows + 1] = row
-					return row
-				end
-				function result:CreateCheckbox(label, checked, action)
-					self.rows[#self.rows + 1] = { label = label, checked = checked, action = action }
-				end
-				return result
-			end
-			local menu = root()
-			world.menuGenerator(nil, menu)
-			assert.equals("Prevent use while buffed", menu.rows[2].label)
-			assert.is_true(menu.rows[2].checked())
-			assert.equals("Food 13932 x4", menu.rows[5].label)
-			assert.equals("Food 249870 x3", menu.rows[6].label)
-			assert.equals(6, #menu.rows)
-			menu.rows[6].action()
-			assert.is_true(menu.rows[6].checked())
-			menu.rows[5].action()
-			local updated = root()
-			world.menuGenerator(nil, updated)
-			assert.equals("1. Food 249870 x3", updated.rows[4].label)
-			assert.equals("2. Food 13932 x4", updated.rows[5].label)
-			updated.rows[5].rows[1].action()
-			assert.same({ 13932, 249870 }, world.env.DoctorsTitanExtensionsDB.foodBuffs.selected)
-			world:click("foodBuffs", "RightButton")
-			assert.equals(world:button("foodBuffs"), world.menuFrame)
-			menu.rows[2].action()
-			assert.is_false(menu.rows[2].checked())
-			assert.is_nil(world.used)
-		end)
 	end)
 
 	it("limits active geometry/snapshot tracking to five passes per second", function()

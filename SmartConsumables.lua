@@ -273,6 +273,7 @@ end
 local function foodMenu(frame, root)
 	ns.RefreshSmartConsumables()
 	root:CreateTitle("Best Food — additional choices")
+	ns.AddSmartFoodBuffMenu("food", root)
 	root:CreateTitle("Adds to automatic choices; selected buff foods bypass Include buff foods.")
 	root:CreateTitle("Saved choices (uncheck to remove, including absent foods)")
 	local seen = {}
@@ -303,6 +304,14 @@ end
 function ns.ShowFoodChoiceMenu(frame)
 	if not config then ns.InitializeSmartConsumables() end
 	MenuUtil.CreateContextMenu(frame, foodMenu)
+end
+
+function ns.ShowWaterChoiceMenu(frame)
+	MenuUtil.CreateContextMenu(frame, function(_, root)
+		root:CreateTitle("Best Water")
+		ns.AddSmartFoodBuffMenu("water", root)
+		root:CreateButton("All consumable settings", function() ns.ShowBrokerMenu(frame) end)
+	end)
 end
 
 -- Keep offsets into the original bytes; never reserialize the user's lines.
