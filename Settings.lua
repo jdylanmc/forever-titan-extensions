@@ -10,6 +10,7 @@ function ns.ShowBrokerMenu(frame)
 		root:CreateButton("Best Water — Smart Food Buffs", function() ns.ShowWaterChoiceMenu(frame) end)
 		root:CreateButton("Best Bandage — target and settings", function() ns.ShowBandageMenu(frame) end)
 		root:CreateButton("Spec Swapping — optional gear", function() ns.ShowSpecGearMenu(frame) end)
+		root:CreateButton("Doctor's Raid Consumables", function() ns.ShowRaidConsumableMenu(frame) end)
 	end)
 end
 
@@ -127,7 +128,16 @@ function ns.CreateSettings(parent, prefix)
 		gearControls[index] = control
 	end
 	local gearStatus = label("")
-	label("Titan: show, hide and position the four independent entries in Titan's plugin/bar settings.\n"
+	label("Doctor's Raid Consumables — independent; this character; off by default")
+	button("RaidConsumables", "Doctor's Raid Consumables — goals and inventory",
+		function(self) ns.ShowRaidConsumableMenu(self) end)
+	label("Choose compatible buff goals separately from tracked inventory. Out-of-stock goals still count.\n"
+		.. "One flask OR one elixir; one food buff; one alcohol buff. Equivalent items satisfy one goal.\n"
+		.. "Potions, runes, utility and unverified weapon enchants are inventory-only.\n"
+		.. "Character-bank counts remain cached while closed; unread counts are unknown, never assumed zero.\n"
+		.. "Titan clicks use one carried usable missing-goal item outside combat. EVERY flask requires\n"
+		.. "a separate confirmation-button click. Macros, bindings and Best Food / Water choices are unchanged.")
+	label("Titan: show, hide and position the five independent entries in Titan's plugin/bar settings.\n"
 		.. "Left-click a consumable entry outside combat to consume; right-click for settings.\n"
 		.. "Other broker displays offer consumable status/settings, not consumption. /dte opens this page.")
 	function panel:Refresh()

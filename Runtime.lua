@@ -64,6 +64,7 @@ local function initialize()
 	ns.InitializeSmartConsumables()
 	ns.InitializeFoodBuffs()
 	ns.InitializeSpecGear()
+	ns.InitializeRaidConsumables()
 	ns.RegisterSettings()
 end
 

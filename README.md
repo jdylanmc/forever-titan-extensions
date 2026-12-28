@@ -1,6 +1,6 @@
 # Doctor's Titan Extensions
 
-Four independent Titan Panel entries for **World of Warcraft: Forever**:
+Five independent Titan Panel entries for **World of Warcraft: Forever**:
 
 - **Best Food** and **Best Water**: strongest eligible carried restoration,
   conjured-first or restoration-first priority, counts, combined-item policy,
@@ -12,6 +12,11 @@ Four independent Titan Panel entries for **World of Warcraft: Forever**:
 - **Spec Swapping**: toggle Primary/Secondary, then optionally equip the
   destination's native equipment set after confirmed activation. Mappings are
   per character. Manual talent changes never equip gear.
+- **Doctor's Raid Consumables**: opt-in character-specific buff goals, grouped
+  bag and cached character-bank counts, and one missing-goal item per Titan
+  click. Every flask requires its own secure confirmation-button click.
+  Unknown auras fail closed; potions, runes, utility and unverified weapon
+  enchants are inventory-only. [Configuration, sources and acceptance](docs/raid-consumables.md).
 
 Install the `DoctorsTitanExtensions` folder in `Interface\AddOns`, then reload.
 CurseForge project: **1864223**. Forever Macro Manager is not a dependency.
@@ -21,7 +26,8 @@ only Titan gets secure native consume targets.
 
 ## Use
 
-Open `/dte` for account-wide food/water/bandage preferences and character gear mappings.
+Open `/dte` for account-wide food/water/bandage preferences, character gear mappings
+and the independent **Doctor's Raid Consumables** section.
 Click or drag a consumable helper from settings to a Blizzard action bar.
 Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
 carried consumable, then enable that entry's option (both default off).

@@ -338,6 +338,8 @@ function Wow.new()
 		},
 		InCombatLockdown = function() return world.combat or false end,
 		UnitLevel = function() return world.level or 60 end,
+		time = function() return 1800000000 + world.now end,
+		C_Secrets = { ShouldSpellAuraBeSecret = function() return false end },
 		UnitClass = function() return world.playerClass or "Druid", world.playerClassID or "DRUID" end,
 		UIErrorsFrame = {
 			AddMessage = function(_, message) world.errors[#world.errors + 1] = message end,
