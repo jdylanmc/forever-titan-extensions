@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Doctor's Titan Extensions
-## Notes: Best Food and Best Water with optional Smart Food Buffs, Best Bandage, native spec swapping with optional equipment sets, and independent Raid Consumables.
+## Notes: Best Food and Best Water with optional Smart Food Buffs, Best Bandage, native spec swapping with optional equipment sets, independent Raid Consumables and Raid Buffs.
 ## Author: Dylan McCurry
 ## Version: @project-version@
 ## X-Curse-Project-ID: 1864223
@@ -17,10 +17,13 @@ FoodBuffCatalog.lua
 FoodBuffs.lua
 RaidConsumableCatalog.lua
 RaidConsumables.lua
+RaidBuffCatalog.lua
+RaidBuffs.lua
 SpecGear.lua
 Settings.lua
 SmartTooltip.lua
 SpecGearBroker.lua
 TitanConsumables.lua
 RaidConsumablesBroker.lua
+RaidBuffsBroker.lua
 Changelog.lua

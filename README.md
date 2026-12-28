@@ -1,6 +1,6 @@
 # Doctor's Titan Extensions
 
-Five independent Titan Panel entries for **World of Warcraft: Forever**:
+Six independent Titan Panel entries for **World of Warcraft: Forever**:
 
 - **Best Food** and **Best Water**: strongest eligible carried restoration,
   conjured-first or restoration-first priority, counts, combined-item policy,
@@ -17,6 +17,11 @@ Five independent Titan Panel entries for **World of Warcraft: Forever**:
   click. Every flask requires its own secure confirmation-button click.
   Unknown auras fail closed; potions, runes, utility and unverified weapon
   enchants are inventory-only. [Configuration, sources and acceptance](docs/raid-consumables.md).
+- **Doctor's Raid Buffs**: opt-in player-only long-duration class-buff checks.
+  Shows missing buffs and potential provider classes in your current group.
+  Each click requests the next missing buff in raid/party chat, with exact
+  per-buff messages, pending rotation and cooldowns. Unknown auras/roles are
+  explicit; no automatic requests. [Roles, sources and acceptance](docs/raid-buffs.md).
 
 Install the `DoctorsTitanExtensions` folder in `Interface\AddOns`, then reload.
 CurseForge project: **1864223**. Forever Macro Manager is not a dependency.
@@ -27,7 +32,7 @@ only Titan gets secure native consume targets.
 ## Use
 
 Open `/dte` for account-wide food/water/bandage preferences, character gear mappings
-and the independent **Doctor's Raid Consumables** section.
+and the independent **Doctor's Raid Consumables** and **Doctor's Raid Buffs** sections.
 Click or drag a consumable helper from settings to a Blizzard action bar.
 Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
 carried consumable, then enable that entry's option (both default off).
@@ -40,7 +45,8 @@ to normal selection counts; `B` counts the chosen buff item in bags. Icon and
 native tooltip identify the actual action. Disable to restore normal behavior;
 choice persists independently, including when depleted. **All macros stay normal.**
 Show/hide/position entries in Titan's plugin/bar settings.
-Left-click consumes outside combat. Hide does not disable a helper.
+Left-click a consumable entry to consume outside combat; Raid Buffs requests
+one buff instead. Hide does not disable a helper.
 
 Selection, cooldowns, range and target restrictions remain native checks.
 Combat never changes protected targets or macros; inventory updates wait until

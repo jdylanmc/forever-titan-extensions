@@ -11,6 +11,7 @@ function ns.ShowBrokerMenu(frame)
 		root:CreateButton("Best Bandage — target and settings", function() ns.ShowBandageMenu(frame) end)
 		root:CreateButton("Spec Swapping — optional gear", function() ns.ShowSpecGearMenu(frame) end)
 		root:CreateButton("Doctor's Raid Consumables", function() ns.ShowRaidConsumableMenu(frame) end)
+		root:CreateButton("Doctor's Raid Buffs", function() ns.ShowRaidBuffMenu(frame) end)
 	end)
 end
 
@@ -137,7 +138,17 @@ function ns.CreateSettings(parent, prefix)
 		.. "Character-bank counts remain cached while closed; unread counts are unknown, never assumed zero.\n"
 		.. "Titan clicks use one carried usable missing-goal item outside combat. EVERY flask requires\n"
 		.. "a separate confirmation-button click. Macros, bindings and Best Food / Water choices are unchanged.")
-	label("Titan: show, hide and position the five independent entries in Titan's plugin/bar settings.\n"
+	label("Doctor's Raid Buffs — independent; this character; off by default")
+	button("RaidBuffs", "Doctor's Raid Buffs — roles and request messages",
+		function(self) ns.ShowRaidBuffMenu(self) end)
+	label("Checks only your long-duration class buffs, with equivalent single/group ranks.\n"
+		.. "Only current group provider classes count; spell knowledge is not verified.\n"
+		.. "One request per left-click: RAID in a raid, PARTY otherwise; never automatic.\n"
+		.. "3-second global / 30-second per-buff cooldown; next missing buff rotates while pending.\n"
+		.. "Configure exact messages per buff: {buff} is the buff name; {player} is YOUR name.\n"
+		.. "Unknown auras are not absent. Ambiguous hybrid roles need a Primary/Secondary profile.\n"
+		.. "Consumables stay in Raid Consumables; no procs, totems, shouts or short-duration buffs.")
+	label("Titan: show, hide and position the six independent entries in Titan's plugin/bar settings.\n"
 		.. "Left-click a consumable entry outside combat to consume; right-click for settings.\n"
 		.. "Other broker displays offer consumable status/settings, not consumption. /dte opens this page.")
 	function panel:Refresh()

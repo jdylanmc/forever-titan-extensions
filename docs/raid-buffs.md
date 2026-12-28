@@ -1,0 +1,140 @@
+# Doctor's Raid Buffs
+
+Independent Titan broker `DoctorsRaidBuffs`, named **Doctor's Raid Buffs**.
+Off by default. `/dte` or right-click opens its separate settings section.
+Character-specific enable, messages and Primary/Secondary profiles persist in
+`DoctorsTitanExtensionsCharacterDB.raidBuffs`. No consumable settings are shared.
+
+## Goals and roles
+
+Only **the player's** auras are read. Group members' auras and spellbooks are
+never scanned. Group classes identify **potential providers**, not knowledge,
+reagents, range, willingness or a promise that the requested spell is available.
+The bar counts **eligible missing** goals: compatible goals with an observed
+provider class in the current party/raid. Hover also shows compatible goals
+without a provider, active/unknown status, provider names and pending requests.
+
+- All roles: Power Word: Fortitude and Mark of the Wild.
+- Caster/healer: Arcane Intellect, Divine Spirit and Blessing of Wisdom.
+- Melee: Blessing of Might.
+- Tank: Blessing of Kings.
+- Only **one** blessing goal is chosen, even with several paladins; this avoids
+  requesting incompatible blessings from the same potential provider.
+- Every listed single/group rank satisfies the same goal, regardless of rank
+  strength. An active readable equivalent wins over unknown other equivalents.
+
+AUTO uses the player's native assigned HEALER/TANK role, then unambiguous
+class needs: mage/warlock/priest caster, rogue melee, warrior melee only
+with an assigned DAMAGER role. An unassigned warrior also needs a profile.
+Forever has
+class-wide specialization IDs, not retail's separate hybrid spec IDs.
+An unassigned/ambiguous druid, paladin, shaman or hunter gets universal goals
+and an explicit **role-specific coverage unavailable** warning, never a guessed
+caster/melee profile. Hunters' ranged blessing preference is not inferred.
+Choose CASTER/HEALER/MELEE/TANK for each native Primary/Secondary group when
+needed; the **currently active** native spec group selects that profile.
+AUTO does not inspect equipment, current shapeshift form or another player's
+talents. A configured role profile is a user decision, not verified talent
+classification. A missing active-group API disables profile overrides.
+
+This is a bounded catalogue, not every class buff. No consumables (use
+**Raid Consumables**), procs, totems, proximity auras, shouts, Thorns,
+resistance/situational buffs, weapon enchants or talent-specific performance
+optimization. Tank mana/intellect preferences are not inferred. Unsupported
+buffs/roles need verified evidence before expanding the catalogue.
+
+## Requests and messages
+
+One actual broker **left-click** requests the next eligible missing goal:
+**RAID** when in a raid, **PARTY** otherwise. No requests out of group, from
+login, aura/roster/talent events, tooltip/settings, timers or retries.
+Unreadable/incomplete group composition blocks requests.
+
+Three seconds between chat attempts; thirty seconds before repeating a
+successfully submitted buff request. Subsequent clicks rotate past pending
+goals. The count does not pretend pending buffs are active. Changed auras,
+classes, roles and membership are rechecked on every click. Pending state
+is session-only; it is not an aura or delivery acknowledgment.
+Chat API errors report restriction/unavailability and do not retry
+automatically. Native chat restrictions still apply; actual chat delivery
+and hardware authorization need in-game acceptance.
+
+Right-click → **Per-buff request messages** → choose a buff → **Edit exact
+message**. Save changes settings only; Cancel preserves the previous message.
+Restore polite default is per buff. Default:
+
+```text
+Could I please have {buff}? Thank you! - {player}
+```
+
+`{buff}` substitutes the goal name. **`{player}` is your own player's name**,
+not the provider's. Substitution is literal-safe (percent signs are not format
+strings); other placeholders remain unchanged. User message text is used
+exactly: no added prefix, suffix, recipient or politeness. Empty/control-character
+messages and substituted messages over 255 bytes are rejected, not rewritten
+or split. An unreadable player name blocks sending. No casts, protected
+consumable actions, macro changes, bindings or automatic announcements.
+
+Unknown/restricted/erroring aura reads are **unknown**, never absent.
+For every equivalent spell `C_Secrets.ShouldSpellAuraBeSecret` must explicitly
+return false before a nil player aura can establish missing. One unknown
+equivalent prevents missing unless another is verified active. Missing APIs
+fail closed. Permanent readable auras are active; expired ones are absent.
+No eligible missing goals, pending cooldown, unsupported role and unknown
+auras/group state have distinct status explanations.
+
+## Verified Forever evidence
+
+Rechecked **2026-12-28**; source contracts, not game execution. Original
+implementation; no reference-only addon source copied.
+
+Each rank below was fetched from the live Forever endpoint
+`https://nether.wowhead.com/forever/tooltip/spell/<ID>`. Every record names the
+listed class buff and **one hour** duration. Each group version explicitly
+applies the corresponding buff to group/raid members; blessings allow only
+one blessing per paladin.
+
+| Goal | Single ranks | Group ranks | Example |
+| --- | --- | --- | --- |
+| Fortitude | 1243, 1244, 1245, 2791, 10937, 10938 | 21562, 21564 | [Prayer](https://nether.wowhead.com/forever/tooltip/spell/21564) |
+| Mark | 1126, 5232, 6756, 5234, 8907, 9884, 9885 | 21849, 21850 | [Gift](https://nether.wowhead.com/forever/tooltip/spell/21850) |
+| Intellect | 1459, 1460, 1461, 10156, 10157 | 23028 | [Brilliance](https://nether.wowhead.com/forever/tooltip/spell/23028) |
+| Spirit | 14752, 14818, 14819, 27841 | 27681 | [Prayer](https://nether.wowhead.com/forever/tooltip/spell/27681) |
+| Kings | 20217 | 25898 | [Greater](https://nether.wowhead.com/forever/tooltip/spell/25898) |
+| Might | 19740, 19834, 19835, 19836, 19837, 19838, 25291 | 25782, 25916 | [Greater](https://nether.wowhead.com/forever/tooltip/spell/25916) |
+| Wisdom | 19742, 19850, 19852, 19853, 19854, 25290 | 25894, 25918 | [Greater](https://nether.wowhead.com/forever/tooltip/spell/25918) |
+
+Blizzard mirror `Gethe/wow-ui-source` Forever revision
+`2b3f09328bec9bc7ccc08aa3a15090d0307d86ac`:
+
+- [Aura documentation](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitAuraDocumentation.lua)
+  and [secrecy](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/SecretPredicateAPIDocumentation.lua):
+  `GetPlayerAuraBySpellID` requires nonsecret aura; secrecy query contract.
+- [Unit documentation](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua):
+  `UnitClass` class filename, `UnitName`, `UnitGroupRolesAssigned`.
+- [Party UI](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_UnitFrame/Shared/PartyFrame.lua)
+  and [raid container](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_CompactRaidFrames/Blizzard_CompactRaidFrameContainer.lua):
+  `GetNumSubgroupMembers`, `GetNumGroupMembers`, `IsInRaid`.
+- [Forever talents](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentsFrame.lua)
+  uses `C_SpecializationInfo.GetActiveSpecGroup`; [class-wide IDs](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentUtil.lua)
+  show why retail hybrid-spec mappings cannot be reused.
+- [Chat documentation](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua):
+  `C_ChatInfo.SendChatMessage` has native restrictions.
+
+## Native acceptance pending
+
+Headless tests cannot prove native hardware-authorized chat, aura secrecy
+or game compatibility. No installation or game-file changes in this candidate.
+
+After independent integrated review and authorized installation:
+
+1. Show/enable the sixth Titan entry; compare its missing goals with **your**
+   buffs in party and raid. Change roster/classes and verify potential providers.
+2. Apply single/group equivalents and confirm active/expired/unknown status.
+3. Switch Primary/Secondary profiles; verify hybrid warning and one blessing.
+4. Configure distinct exact messages; verify own-name substitution and chat
+   routing. Click once, rapidly repeat, then rotate after three seconds.
+5. Verify no chat without clicks, no out-of-group requests, no automatic
+   retries under restrictions, and no duplicate buff within thirty seconds.
+6. Verify unchanged Raid Consumables, Best Food/Water/Bandage, spec swapping,
+   user macros and bindings; check native errors/taint logs.

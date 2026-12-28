@@ -1,7 +1,7 @@
 local Packages = require("spec.support.packages")
 
 describe("standalone package and persistence", function()
-	it("runs alone with five brokers and no standalone Food Buffs registration", function()
+	it("runs alone with six brokers and no standalone Food Buffs registration", function()
 		local world = Packages.new()
 		local ns = world:loadPackage(".", "DoctorsTitanExtensions")
 		world:login()
@@ -13,9 +13,10 @@ describe("standalone package and persistence", function()
 		assert.equals(1, world.writes[1]); assert.equals(1, world.writes[2])
 		local count = 0
 		for _ in pairs(world.objects) do count = count + 1 end
-		assert.equals(5, count)
+		assert.equals(6, count)
 		assert.is_truthy(world.objects.DoctorsRaidConsumables)
 		assert.equals("off", world.objects.DoctorsRaidConsumables.text)
+		assert.equals("off", world.objects.DoctorsRaidBuffs.text)
 		assert.is_nil(world.objects.ForeverMacroManagerFoodBuffs)
 		assert.is_nil(world.named.ForeverMacroManagerTitanFoodBuffs)
 		assert.is_nil(world.objects.ForeverMacroManager)
