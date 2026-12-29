@@ -15,8 +15,9 @@ in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
   or a flask and an elixir never demand simultaneous incompatible effects or
   increase the denominator. All checked items remain inventory-tracked.
 - Equivalent items with the same verified granted aura satisfy **one** goal.
-  When a slot is missing, the lowest item ID among its currently usable checked
-  carried alternatives is chosen. No unchecked item is enabled or consumed.
+  When a slot is missing, currently usable checked carried non-flasks are chosen
+  before flasks, then the lowest item ID within that preference. No unchecked
+  item is enabled or consumed. The tooltip states this choice order.
 - Potions, runes, utility and Dense Sharpening Stone are **inventory-only**.
   Weapon-slot enchant identities/application are not verified; there are no
   weapon goals, automatic weapon choices or guessed enchant IDs.
@@ -40,10 +41,10 @@ The versioned migration cannot re-enable an unchecked legacy goal after reload.
 The percentage is `floor(active configured goals / configured goals * 100)`.
 No active goals gives **0%**; all active gives **100%**. Out-of-stock or bank-only
 goals remain in the denominator. No goals gives **No goals**, not 100%.
-If no selected alternative in a slot is active and any of its auras is
-unreadable/restricted, that slot gives **Aura unknown**, not a false missing buff
-or a guessed percentage. A readable active alternative proves the slot satisfied
-even if another is unreadable. Permanent readable auras count as active.
+Any unreadable/restricted selected alternative gives **Aura unknown**, not a
+false missing buff or a guessed percentage, even when another selected
+alternative is active. Unknown auras disable consumption. Permanent readable
+auras count as active when every selected alternative is readable.
 Expiry is checked against the native expiration time, not a local timer.
 
 Hover lists each tracked item by group with **bags / character bank / total**.

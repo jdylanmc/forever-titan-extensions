@@ -62,7 +62,12 @@ local function selectedGoals()
 			local item = ns.RAID_CONSUMABLES[id]
 			if item.goal == goal.key and item.aura then ids[#ids + 1] = id end
 		end
-		table.sort(ids)
+		table.sort(ids, function(first, second)
+			local firstFlask = ns.RAID_CONSUMABLES[first].group == "flask"
+			local secondFlask = ns.RAID_CONSUMABLES[second].group == "flask"
+			if firstFlask ~= secondFlask then return not firstFlask end
+			return first < second
+		end)
 		if #ids > 0 then goals[#goals + 1] = { key = goal.key, id = ids[1], ids = ids } end
 	end
 	return goals
@@ -164,8 +169,8 @@ local function refreshAuras()
 			if not seen[spell] then
 				seen[spell] = true
 				local ok, state = pcall(aura, spell)
-				if ok and state == "active" then status = "active"; break end
-				if not ok then status = "unknown" end
+				if not ok then status = "unknown"
+				elseif state == "active" and status ~= "unknown" then status = "active" end
 			end
 		end
 		auraStates[goal.key] = status
@@ -296,6 +301,8 @@ function ns.AddRaidConsumableTooltip(tip)
 		tip:AddLine(goal.key .. ": " .. table.concat(names, " OR ") .. " — " .. goal.status, 1, 1, 1, true)
 	end
 	tip:AddLine("Left-click: one missing goal from usable bags, outside combat. Flasks always require confirmation.",
+		1, 1, 1, true)
+	tip:AddLine("Choice order: usable checked non-flasks before flasks, then lowest item ID within each slot.",
 		1, 1, 1, true)
 	tip:AddLine("Right-click: My Raid Consumables checklist. Each buff slot needs ANY selected alternative; inventory-only items count only.",
 		1, 1, 1, true)
