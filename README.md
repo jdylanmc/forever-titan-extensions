@@ -20,6 +20,8 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   enchants are inventory-only. [Configuration, sources and acceptance](docs/raid-consumables.md).
 - **Doctor's Raid Buffs**: opt-in player-only long-duration class-buff checks.
   Shows missing buffs and potential provider classes in your current group.
+  Per-buff toggles default on; disabled and own-class buffs never count or
+  request. Unknown player class blocks requests without using cached identity.
   Each click requests the next missing buff in raid/party chat, with exact
   per-buff messages, pending rotation and cooldowns. Unknown auras/roles are
   explicit; no automatic requests. [Roles, sources and acceptance](docs/raid-buffs.md).
@@ -40,8 +42,8 @@ Each tab scrolls independently. Reopening keeps the last tab and scroll position
 until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain
 per character. Raid Consumables opens the existing flat **My Raid Consumables**
-checklist; Raid Buffs opens its existing roles and exact per-buff message controls.
-Titan right-click menus are unchanged.
+checklist; Raid Buffs opens shared per-buff toggles, roles and exact message controls.
+The same Raid Buffs controls are available from Titan right-click.
 Click or drag a consumable helper from settings to a Blizzard action bar.
 Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
 carried consumable, then enable that entry's option (both default off).

@@ -1,16 +1,16 @@
 local Wow = require("spec.support.wow")
 
-local function setup(saved, broker)
+local function setup(saved, broker, preserve)
 	local world = Wow.new()
 	local env, ns = world.env, world.namespace
 	env._G = env
 	env.DoctorsTitanExtensionsCharacterDB = saved or {}
 	ns.Ready = true
 	world.party, world.group = true, 1
-	world.units = { player = "DRUID", party1 = "PRIEST", party2 = "MAGE", party3 = "PALADIN" }
+	world.units = { player = "ROGUE", party1 = "PRIEST", party2 = "MAGE", party3 = "PALADIN", party4 = "DRUID" }
 	world.auras, world.auraSecrets, world.objects = {}, {}, {}
-	env.GetNumSubgroupMembers = function() return world.members or 3 end
-	env.GetNumGroupMembers = function() return world.members or 3 end
+	env.GetNumSubgroupMembers = function() return world.members or 4 end
+	env.GetNumGroupMembers = function() return world.members or 4 end
 	env.UnitClass = function(unit) return world.units[unit], world.units[unit] end
 	env.UnitName = function(unit) return unit == "player" and (world.playerName or "Doctor") or unit .. " name" end
 	env.UnitGroupRolesAssigned = function() return world.role or "NONE" end
@@ -25,8 +25,10 @@ local function setup(saved, broker)
 	world:load("RaidBuffCatalog.lua")
 	world:load("RaidBuffs.lua")
 	ns.InitializeRaidBuffs()
-	ns.SetRaidBuffEnabled(true)
-	ns.SetRaidBuffProfile(1, "CASTER")
+	if not preserve then
+		ns.SetRaidBuffEnabled(true)
+		ns.SetRaidBuffProfile(1, "CASTER")
+	end
 	function world:row(key)
 		for _, row in ipairs(ns.RaidBuffSnapshot().goals) do if row.goal.key == key then return row end end
 	end
@@ -139,7 +141,7 @@ describe("Doctor's Raid Buffs", function()
 		assert.is_false(world:row("fortitude").eligible)
 		world.units.party2 = "DRUID"
 		assert.equals(2, ns.RaidBuffSnapshot().missing)
-		assert.same({ "Doctor", "party2 name" }, world:row("mark").providers)
+		assert.same({ "party2 name", "party4 name" }, world:row("mark").providers)
 		assert.matches("potential providers", world:tooltip())
 		assert.equals(0, #world.chat)
 	end)
@@ -158,9 +160,10 @@ describe("Doctor's Raid Buffs", function()
 
 	it("exposes unsupported hybrid roles instead of guessing retail spec IDs or form", function()
 		local world, ns = setup()
+		world.units.player = "DRUID"
 		ns.SetRaidBuffProfile(1, "AUTO")
 		assert.is_nil(ns.RaidBuffSnapshot().profile)
-		assert.equals(2, #ns.RaidBuffSnapshot().goals)
+		assert.equals(1, #ns.RaidBuffSnapshot().goals)
 		assert.matches("Role%-specific coverage unavailable", world:tooltip())
 		world.units.player = "MAGE"
 		assert.equals("CASTER", ns.RaidBuffSnapshot().profile)
@@ -189,6 +192,7 @@ describe("Doctor's Raid Buffs", function()
 	it("routes raid before party and recomputes group availability on each click", function()
 		local world, ns = setup()
 		world.raid = true
+		world.members = 3
 		world.units = { player = "DRUID", raid1 = "PRIEST", raid2 = "MAGE", raid3 = "DRUID" }
 		assert.is_true(ns.RequestNextRaidBuff())
 		assert.equals("RAID", world.chat[1].channel)
@@ -202,7 +206,7 @@ describe("Doctor's Raid Buffs", function()
 
 	it("rotates pending buffs, suppresses rapid repeats and permits a fresh request after expiry", function()
 		local world, ns = setup()
-		world.units = { player = "DRUID", party1 = "PRIEST" }; world.members = 1
+		world.units = { player = "ROGUE", party1 = "PRIEST", party2 = "DRUID" }; world.members = 2
 		ns.SetRaidBuffProfile(1, "TANK")
 		assert.is_true(ns.RequestNextRaidBuff())
 		assert.is_false(ns.RequestNextRaidBuff())
@@ -344,6 +348,157 @@ describe("Doctor's Raid Buffs", function()
 		assert.equals("Exact {player} {buff} 100%", ns.RaidBuffMessage("fortitude"))
 		fortitude.children[2].action()
 		assert.matches("Could I please", ns.RaidBuffMessage("fortitude"))
+		assert.equals(0, #world.chat)
+	end)
+
+	it("excludes every own-class family including group equivalents from goals and requests", function()
+		for _, case in ipairs({
+			{ class = "DRUID", keys = { "mark" } },
+			{ class = "PRIEST", keys = { "fortitude", "spirit" } },
+			{ class = "MAGE", keys = { "intellect" } },
+			{ class = "PALADIN", keys = { "kings", "might", "wisdom" } },
+		}) do
+			for _, role in ipairs({ "CASTER", "TANK", "MELEE" }) do
+				local world, ns = setup()
+				world.units.player = case.class
+				ns.SetRaidBuffProfile(1, role)
+				for _, key in ipairs(case.keys) do
+					assert.is_nil(world:row(key))
+					local goal
+					for _, candidate in ipairs(ns.RAID_BUFF_GOALS) do
+						if candidate.key == key then goal = candidate end
+					end
+					for _, spell in ipairs(goal.spells) do world.auraSecrets[spell] = true end
+				end
+				assert.equals(0, ns.RaidBuffSnapshot().unknown)
+				for _, row in ipairs(ns.RaidBuffSnapshot().goals) do world:aura(row.goal.spells[1]) end
+				assert.equals(0, ns.RaidBuffSnapshot().missing)
+				assert.is_false(ns.RequestNextRaidBuff())
+				assert.equals(0, #world.chat)
+			end
+		end
+	end)
+
+	it("defaults each buff on, excludes disabled buffs, and restores their exact messages", function()
+		local world, ns = setup()
+		ns.SetRaidBuffMessage("fortitude", "Exact {buff}")
+		assert.is_false(ns.SetRaidBuffGoalEnabled("not-a-buff", false))
+		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+			assert.is_true(ns.InitializeRaidBuffs().buffEnabled[goal.key])
+			assert.is_true(ns.SetRaidBuffGoalEnabled(goal.key, false))
+		end
+		assert.equals(0, #ns.RaidBuffSnapshot().goals)
+		assert.equals(0, ns.RaidBuffSnapshot().missing)
+		assert.equals(0, ns.RaidBuffSnapshot().unknown)
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.auraSecrets[1243] = true
+		assert.is_true(ns.SetRaidBuffGoalEnabled("fortitude", true))
+		assert.equals(1, ns.RaidBuffSnapshot().unknown)
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.auraSecrets = {}
+		assert.equals(1, ns.RaidBuffSnapshot().missing)
+		assert.is_true(ns.RequestNextRaidBuff())
+		assert.equals("Exact Power Word: Fortitude", world.chat[1].message)
+	end)
+
+	it("migrates per-buff flags without changing global, message or profile preferences", function()
+		local saved = { raidBuffs = { enabled = false, messages = { mark = "Custom {buff}" },
+			profiles = { [1] = "CASTER", [2] = "HEALER" }, buffEnabled = { fortitude = false } } }
+		local world, ns = setup(saved, nil, true)
+		assert.is_false(ns.InitializeRaidBuffs().enabled)
+		assert.is_false(ns.InitializeRaidBuffs().buffEnabled.fortitude)
+		assert.is_true(ns.InitializeRaidBuffs().buffEnabled.mark)
+		local config = ns.InitializeRaidBuffs()
+		local restored, other = setup(world.env.DoctorsTitanExtensionsCharacterDB, nil, true)
+		assert.same(config, other.InitializeRaidBuffs())
+		assert.equals("Custom {buff}", other.RaidBuffMessage("mark"))
+		restored.group = 2
+		assert.equals("HEALER", other.RaidBuffSnapshot().profile)
+		assert.equals(0, #restored.chat)
+	end)
+
+	it("rechecks class on every snapshot and click and fails closed on unknown identity even in raids", function()
+		local world, ns = setup()
+		assert.is_truthy(world:row("mark"))
+		world.units.player = "DRUID"
+		assert.is_nil(world:row("mark"))
+		world.units.player = "MAGE"
+		assert.is_truthy(world:row("mark"))
+		assert.is_nil(world:row("intellect"))
+		world.raid = true
+		world.units.raid1, world.units.raid2, world.units.raid3, world.units.raid4 =
+			"PRIEST", "MAGE", "PALADIN", "DRUID"
+		local original = world.env.UnitClass
+		for _, invalid in ipairs({ false, "NOT_A_CLASS", {} }) do
+			world.units.player = invalid
+			assert.is_true(ns.RaidBuffSnapshot().playerClassUnknown)
+			assert.equals(0, #ns.RaidBuffSnapshot().goals)
+			assert.equals(0, ns.RaidBuffSnapshot().missing)
+			local sent, message = ns.RequestNextRaidBuff()
+			assert.is_false(sent); assert.matches("Player class unknown", message)
+		end
+		world.units.player = nil
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.units.player = {}
+		world.secrets[world.units.player] = true
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.env.UnitClass = function() error("unavailable") end
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.env.UnitClass = nil
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.env.UnitClass = original
+		world.units.player = "DRUID"
+		local reloaded, other = setup(world.env.DoctorsTitanExtensionsCharacterDB)
+		reloaded.units.player = nil
+		assert.is_false(other.RequestNextRaidBuff())
+		assert.equals(0, #world.chat)
+	end)
+
+	it("offers all per-buff toggles through the shared settings menu without changing messages or sending", function()
+		local world, ns = setup(nil, true)
+		world.units.player = "DRUID"
+		ns.SetRaidBuffMessage("mark", "Keep this")
+		ns.ShowRaidBuffMenu(nil)
+		local toggles
+		for _, child in ipairs(world.menu.children) do
+			if child.label == "Tracked buffs" then toggles = child end
+		end
+		assert.equals(#ns.RAID_BUFF_GOALS, #toggles.children)
+		for index, goal in ipairs(ns.RAID_BUFF_GOALS) do
+			local toggle = toggles.children[index]
+			assert.equals(goal.name, toggle.label)
+			assert.is_true(toggle.selected())
+			toggle.action()
+			assert.is_false(toggle.selected())
+			assert.is_nil(world:row(goal.key))
+			toggle.action()
+			assert.is_true(toggle.selected())
+		end
+		assert.is_nil(world:row("mark"))
+		assert.equals("Keep this", ns.RaidBuffMessage("mark"))
+		assert.equals(0, #world.chat)
+	end)
+
+	it("refreshes broker counts for toggles and unknown class without cached identity", function()
+		local world, ns = setup(nil, true)
+		local object = world.objects.DoctorsRaidBuffs
+		assert.equals("5 missing", object.text)
+		ns.SetRaidBuffGoalEnabled("fortitude", false)
+		assert.equals("4 missing", object.text)
+		ns.SetRaidBuffGoalEnabled("fortitude", true)
+		assert.equals("5 missing", object.text)
+		world.units.player = "DRUID"
+		world:event("GROUP_ROSTER_UPDATE")
+		assert.equals("4 missing", object.text)
+		assert.is_not.matches("Mark of the Wild:", world:tooltip())
+		world.units.player = nil
+		world:tick(1)
+		assert.equals("Class unknown", object.text)
+		assert.matches("Player class unknown", world:tooltip())
+		world.units.player = "MAGE"
+		world:event("PLAYER_ENTERING_WORLD")
+		assert.equals("4 missing", object.text)
+		assert.is_nil(world:row("intellect"))
 		assert.equals(0, #world.chat)
 	end)
 end)

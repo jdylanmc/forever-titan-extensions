@@ -4,6 +4,8 @@ local config, lastAttempt, nextIndex = nil, nil, 1
 local pending, listeners = {}, {}
 local GLOBAL_SECONDS, BUFF_SECONDS = 3, 30
 local profiles = { AUTO = true, TANK = true, MELEE = true, CASTER = true, HEALER = true }
+local knownClasses = { DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true,
+	ROGUE = true, SHAMAN = true, WARLOCK = true, WARRIOR = true }
 
 local function public(value)
 	return not issecretvalue or not issecretvalue(value)
@@ -38,6 +40,10 @@ function ns.InitializeRaidBuffs()
 	config.enabled = config.enabled == true
 	if type(config.messages) ~= "table" then config.messages = {} end
 	if type(config.profiles) ~= "table" then config.profiles = {} end
+	if type(config.buffEnabled) ~= "table" then config.buffEnabled = {} end
+	for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+		config.buffEnabled[goal.key] = config.buffEnabled[goal.key] ~= false
+	end
 	return config
 end
 
@@ -52,6 +58,13 @@ end
 function ns.SetRaidBuffEnabled(enabled)
 	ns.InitializeRaidBuffs().enabled = enabled == true
 	ns.RefreshRaidBuffs()
+end
+
+function ns.SetRaidBuffGoalEnabled(key, enabled)
+	if not goalByKey(key) then return false end
+	ns.InitializeRaidBuffs().buffEnabled[key] = enabled == true
+	ns.RefreshRaidBuffs()
+	return true
 end
 
 function ns.SetRaidBuffProfile(group, profile)
@@ -80,7 +93,7 @@ end
 local function playerClass(unit)
 	if not UnitClass then return end
 	local ok, _, class = pcall(UnitClass, unit)
-	if ok and text(class) then return class end
+	if ok and text(class) and knownClasses[class] then return class end
 end
 
 local function composition()
@@ -107,11 +120,10 @@ local function composition()
 	return raid and "RAID" or "PARTY", classes, unknown
 end
 
-local function profile()
+local function profile(class)
 	local group = C_SpecializationInfo and call(C_SpecializationInfo.GetActiveSpecGroup)
 	local chosen = (group == 1 or group == 2) and config.profiles[group] or nil
 	if chosen and chosen ~= "AUTO" and profiles[chosen] then return chosen, nil, group end
-	local class = playerClass("player")
 	local role = call(UnitGroupRolesAssigned, "player")
 	if role == "HEALER" then return "HEALER", nil, group end
 	if role == "TANK" then return "TANK", nil, group end
@@ -154,11 +166,13 @@ end
 function ns.RaidBuffSnapshot()
 	ns.InitializeRaidBuffs()
 	local channel, classes, groupUnknown = composition()
-	local selected, coverage, group = profile()
+	local class = playerClass("player")
+	local selected, coverage, group = profile(class)
 	local state = { enabled = config.enabled, channel = channel, groupUnknown = groupUnknown,
+		playerClass = class, playerClassUnknown = class == nil,
 		profile = selected, coverage = coverage, group = group, goals = {}, missing = 0, unknown = 0 }
 	for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
-		if compatible(goal, selected) then
+		if class and goal.class ~= class and config.buffEnabled[goal.key] and compatible(goal, selected) then
 			local providers = classes[goal.class] or {}
 			local status = auraState(goal)
 			local eligible = #providers > 0 and channel ~= nil and not groupUnknown
@@ -174,6 +188,7 @@ end
 function ns.RequestNextRaidBuff()
 	local state = ns.RaidBuffSnapshot()
 	if not state.enabled then return false, "Disabled; enable Doctor's Raid Buffs in settings." end
+	if state.playerClassUnknown then return false, "Player class unknown; no request sent." end
 	if state.groupUnknown then return false, "Group composition unknown; no request sent." end
 	if not state.channel then return false, "Not in a party or raid; no request sent." end
 	local now = call(GetTime)
@@ -214,9 +229,11 @@ end
 function ns.AddRaidBuffTooltip(tooltip)
 	local state = ns.RaidBuffSnapshot()
 	tooltip:AddLine("Doctor's Raid Buffs")
-	tooltip:AddLine(not state.enabled and "Disabled" or state.groupUnknown and "Group composition unknown"
+	tooltip:AddLine(not state.enabled and "Disabled" or state.playerClassUnknown and "Player class unknown"
+		or state.groupUnknown and "Group composition unknown"
 		or not state.channel and "No party or raid" or state.missing .. " eligible missing buffs")
 	tooltip:AddLine("Player only; potential providers by class, not verified spell knowledge.")
+	tooltip:AddLine("Disabled and own-class buffs are excluded; player class: " .. (state.playerClass or "unknown"))
 	tooltip:AddLine("Profile: " .. (state.profile or "Unsupported / unknown")
 		.. "; spec group: " .. tostring(state.group or "unknown"))
 	if state.coverage then tooltip:AddLine(state.coverage, 1, 1, 1, true) end
@@ -229,7 +246,7 @@ function ns.AddRaidBuffTooltip(tooltip)
 			.. (#row.providers > 0 and table.concat(row.providers, ", ") or "none observed"), 1, 1, 1, true)
 	end
 	tooltip:AddLine("One request per left-click: RAID in raids, otherwise PARTY. 3s global / 30s per buff.")
-	tooltip:AddLine("Right-click: enable, spec profiles and per-buff messages. No automatic announcements.")
+	tooltip:AddLine("Right-click: enable, tracked buffs, spec profiles and per-buff messages. No automatic announcements.")
 end
 
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",

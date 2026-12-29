@@ -158,9 +158,11 @@ function ns.CreateSettings(parent, prefix, section)
 	end
 	if not section or section == "raidBuffs" then
 		label("Doctor's Raid Buffs — independent; this character; off by default")
-		button("RaidBuffs", "Doctor's Raid Buffs — roles and request messages",
+		button("RaidBuffs", "Doctor's Raid Buffs — toggles, roles and request messages",
 			function(self) ns.ShowRaidBuffMenu(self) end)
 		label("Checks only your long-duration class buffs, with equivalent single/group ranks.\n"
+			.. "Each buff can be toggled; disabled and own-class buffs never count or request.\n"
+			.. "Unknown player class blocks requests; your class is checked again on every click.\n"
 			.. "Only current group provider classes count; spell knowledge is not verified.\n"
 			.. "One request per left-click: RAID in a raid, PARTY otherwise; never automatic.\n"
 			.. "3-second global / 30-second per-buff cooldown; next missing buff rotates while pending.\n"

@@ -66,6 +66,13 @@ function ns.ShowRaidBuffMenu(frame)
 			submenu:CreateButton("Edit exact message", function() editMessage(buff) end)
 			submenu:CreateButton("Restore polite default", function() ns.SetRaidBuffMessage(buff.key, nil) end)
 		end
+		local tracked = root:CreateButton("Tracked buffs")
+		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+			local buff = goal
+			tracked:CreateCheckbox(buff.name, function() return config.buffEnabled[buff.key] end,
+				function() ns.SetRaidBuffGoalEnabled(buff.key, not config.buffEnabled[buff.key]) end)
+		end
+		root:CreateTitle("Own-class buffs are excluded regardless of toggles. Unknown player class blocks requests.")
 		root:CreateTitle("{buff} = buff name; {player} = your name. No message sent from settings.")
 	end)
 end
@@ -73,7 +80,8 @@ end
 local function sync()
 	if not object then return end
 	local state = ns.RaidBuffSnapshot()
-	object.text = not state.enabled and "off" or state.groupUnknown and "Group unknown"
+	object.text = not state.enabled and "off" or state.playerClassUnknown and "Class unknown"
+		or state.groupUnknown and "Group unknown"
 		or not state.channel and "No group" or state.unknown > 0 and state.missing .. " missing / aura unknown"
 		or state.missing .. " missing"
 	if state.enabled and state.coverage then object.text = object.text .. " / role unknown" end

@@ -2,7 +2,7 @@
 
 Independent Titan broker `DoctorsRaidBuffs`, named **Doctor's Raid Buffs**.
 Off by default. `/dte` or right-click opens its separate settings section.
-Character-specific enable, messages and Primary/Secondary profiles persist in
+Character-specific enable, per-buff toggles, messages and Primary/Secondary profiles persist in
 `DoctorsTitanExtensionsCharacterDB.raidBuffs`. No consumable settings are shared.
 
 ## Goals and roles
@@ -10,8 +10,13 @@ Character-specific enable, messages and Primary/Secondary profiles persist in
 Only **the player's** auras are read. Group members' auras and spellbooks are
 never scanned. Group classes identify **potential providers**, not knowledge,
 reagents, range, willingness or a promise that the requested spell is available.
-The bar counts **eligible missing** goals: compatible goals with an observed
-provider class in the current party/raid. Hover also shows compatible goals
+The bar counts **eligible missing** goals: enabled, compatible goals from
+other classes with an observed provider class in the current party/raid.
+Your own class's buff families are excluded, not treated as group dependencies:
+druids never request Mark/Gift of the Wild; priests never request Fortitude/Spirit;
+mages never request Intellect/Brilliance; paladins never request the listed blessings.
+This class-wide exclusion does not guess your known spells or talents.
+Hover also shows enabled, compatible other-class goals
 without a provider, active/unknown status, provider names and pending requests.
 
 - All roles: Power Word: Fortitude and Mark of the Wild.
@@ -22,6 +27,17 @@ without a provider, active/unknown status, provider names and pending requests.
   requesting incompatible blessings from the same potential provider.
 - Every listed single/group rank satisfies the same goal, regardless of rank
   strength. An active readable equivalent wins over unknown other equivalents.
+
+**Raid Buffs** tab → **Doctor's Raid Buffs — toggles, roles and request messages**
+or Titan right-click → **Tracked buffs** exposes one on/off checkbox for every
+listed buff. Each defaults on, preserving existing enabled-buff behavior;
+the broker itself remains off by default. Disabled buffs are excluded from
+goals, missing counts, unknown-aura counts and requests. There is no separate
+missing-percentage metric. Re-enabling restores tracking subject to class,
+role and current composition, without changing its exact message or cooldown.
+Own-class toggles remain saved but cannot override own-class exclusion.
+Existing saved messages, overall enable and role profiles are preserved;
+new explicit per-buff flags live in `raidBuffs.buffEnabled`.
 
 AUTO uses the player's native assigned HEALER/TANK role, then unambiguous
 class needs: mage/warlock/priest caster, rogue melee, warrior melee only
@@ -49,6 +65,11 @@ One actual broker **left-click** requests the next eligible missing goal:
 **RAID** when in a raid, **PARTY** otherwise. No requests out of group, from
 login, aura/roster/talent events, tooltip/settings, timers or retries.
 Unreadable/incomplete group composition blocks requests.
+The current `UnitClass("player")` class filename is read again on each snapshot
+and click, never cached in preferences. Missing, restricted, erroring or
+unrecognized class data produces **Player class unknown**, no goals/count and
+no requests, even if every raid member's class is readable. Reload does not
+reuse a previously detected identity.
 
 Three seconds between chat attempts; thirty seconds before repeating a
 successfully submitted buff request. Subsequent clicks rotate past pending
@@ -87,6 +108,12 @@ auras/group state have distinct status explanations.
 
 Rechecked **2026-12-28**; source contracts, not game execution. Original
 implementation; no reference-only addon source copied.
+
+Own-class exclusions rechecked **2026-12-29**: the single/group examples for
+each family below explicitly require Druid, Priest, Mage or Paladin at the
+live Forever tooltip endpoint. The linked Unit documentation permits
+`UnitClass` to return nothing and exposes `classFilename` separately from
+localized `className`; unknown identity is not inferred from roster or profile.
 
 Each rank below was fetched from the live Forever endpoint
 `https://nether.wowhead.com/forever/tooltip/spell/<ID>`. Every record names the
@@ -138,3 +165,8 @@ After independent integrated review and authorized installation:
    retries under restrictions, and no duplicate buff within thirty seconds.
 6. Verify unchanged Raid Consumables, Best Food/Water/Bandage, spec swapping,
    user macros and bindings; check native errors/taint logs.
+7. On a druid, verify Mark/Gift never appears among goals or requests, including
+   with another druid present. Repeat with priest, mage and paladin families.
+8. Toggle each buff off/on from the tab's shared menu and Titan right-click.
+   Check counts, no disabled requests, preserved messages/profiles after reload
+   and fail-closed behavior while player class is unavailable.
