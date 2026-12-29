@@ -31,17 +31,18 @@ function ns.InitializeRaidConsumables()
 	config = db.raidConsumables
 	if type(config.enabled) ~= "boolean" then config.enabled = false end
 	if type(config.tracked) ~= "table" then config.tracked = {} end
-	if type(config.goals) ~= "table" then config.goals = {} end
 	for id, value in pairs(config.tracked) do
 		if not integer(id) or not ns.RAID_CONSUMABLES[id] or value ~= true then config.tracked[id] = nil end
 	end
-	local valid = {}
-	for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do
-		local id = config.goals[goal.key]
-		local item = integer(id) and ns.RAID_CONSUMABLES[id]
-		if item and item.goal == goal.key then valid[goal.key] = id; config.tracked[id] = true end
+	-- Legacy goals explicitly selected their items, even without a tracking entry.
+	if config.checklistVersion ~= 1 and type(config.goals) == "table" then
+		for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do
+			local id = config.goals[goal.key]
+			local item = integer(id) and ns.RAID_CONSUMABLES[id]
+			if item and item.goal == goal.key and item.aura then config.tracked[id] = true end
+		end
 	end
-	config.goals = valid
+	config.goals, config.checklistVersion = nil, 1
 	if type(config.cache) ~= "table" then config.cache = {} end
 	cache = config.cache
 	for _, key in ipairs({ "bags", "bank" }) do
@@ -51,6 +52,20 @@ function ns.InitializeRaidConsumables()
 		end
 	end
 	return config
+end
+
+local function selectedGoals()
+	local goals = {}
+	for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do
+		local ids = {}
+		for id in pairs(config.tracked) do
+			local item = ns.RAID_CONSUMABLES[id]
+			if item.goal == goal.key and item.aura then ids[#ids + 1] = id end
+		end
+		table.sort(ids)
+		if #ids > 0 then goals[#goals + 1] = { key = goal.key, id = ids[1], ids = ids } end
+	end
+	return goals
 end
 
 local function loadedUsable(id)
@@ -142,12 +157,18 @@ end
 
 local function refreshAuras()
 	auraStates = {}
-	for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do
-		local id = config.goals[goal.key]
-		if id then
-			local ok, state = pcall(aura, ns.RAID_CONSUMABLES[id].aura)
-			auraStates[goal.key] = ok and state or "unknown"
+	for _, goal in ipairs(selectedGoals()) do
+		local status, seen = "missing", {}
+		for _, id in ipairs(goal.ids) do
+			local spell = ns.RAID_CONSUMABLES[id].aura
+			if not seen[spell] then
+				seen[spell] = true
+				local ok, state = pcall(aura, spell)
+				if ok and state == "active" then status = "active"; break end
+				if not ok then status = "unknown" end
+			end
 		end
+		auraStates[goal.key] = status
 	end
 end
 
@@ -183,29 +204,20 @@ function ns.RaidConsumableSnapshot(immediate)
 		inventoryAvailable = inventoryAvailable, bags = cache.bags, bank = cache.bank,
 		bagsAt = cache.bagsAt, bankAt = cache.bankAt, bagFresh = bagFresh, bankFresh = bankFresh,
 		bankOpen = bankOpen, tracked = config.tracked, revision = revision }
-	for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do
-		local id = config.goals[goal.key]
-		if id then
-			state.total = state.total + 1
-			local status = auraStates[goal.key] or "unknown"
-			state.goals[#state.goals + 1] = { key = goal.key, id = id, status = status }
-			if status == "active" then state.active = state.active + 1
-			elseif status == "unknown" then state.unknown = state.unknown + 1 end
-		end
+	for _, goal in ipairs(selectedGoals()) do
+		state.total = state.total + 1
+		goal.status = auraStates[goal.key] or "unknown"
+		state.goals[#state.goals + 1] = goal
+		if goal.status == "active" then state.active = state.active + 1
+		elseif goal.status == "unknown" then state.unknown = state.unknown + 1 end
 	end
 	if state.total > 0 and state.unknown == 0 then state.percent = math.floor(state.active * 100 / state.total) end
 	if state.enabled and not InCombatLockdown() and inventoryAvailable and state.unknown == 0 then
-		local ids = {}
-		for id in pairs(config.tracked) do ids[#ids + 1] = id end
-		table.sort(ids)
 		for _, goal in ipairs(state.goals) do
 			if goal.status == "missing" then
-				local spell = ns.RAID_CONSUMABLES[goal.id].aura
-				local order = { goal.id }
-				for _, id in ipairs(ids) do if id ~= goal.id then order[#order + 1] = id end end
-				for _, id in ipairs(order) do
+				for _, id in ipairs(goal.ids) do
 					local item, choice = ns.RAID_CONSUMABLES[id], carried[id]
-					if choice and item.goal == goal.key and item.aura == spell then
+					if choice then
 						state.action = { id = id, bag = choice.bag, slot = choice.slot, count = choice.count,
 							goal = goal.key, configured = goal.id, revision = revision,
 							flask = item.group == "flask" }
@@ -235,25 +247,7 @@ end
 function ns.SetRaidConsumableTracked(id, value)
 	if not ns.InitializeRaidConsumables() or not integer(id) or not ns.RAID_CONSUMABLES[id]
 		or type(value) ~= "boolean" or InCombatLockdown() then return false end
-	if not value then
-		for _, selected in pairs(config.goals) do if selected == id then return false end end
-	end
 	config.tracked[id], revision = value or nil, revision + 1
-	ns.RefreshRaidConsumables()
-	return true
-end
-
-function ns.SetRaidConsumableGoal(key, id)
-	if not ns.InitializeRaidConsumables() or InCombatLockdown() then return false end
-	local known = false
-	for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do if key == goal.key then known = true end end
-	if not known then return false end
-	if id ~= nil then
-		local item = integer(id) and ns.RAID_CONSUMABLES[id]
-		if not item or item.goal ~= key or not item.aura then return false end
-		config.tracked[id] = true
-	end
-	config.goals[key], revision = id, revision + 1
 	ns.RefreshRaidConsumables()
 	return true
 end
@@ -269,7 +263,7 @@ function ns.AddRaidConsumableTooltip(tip)
 	local state = ns.RaidConsumableSnapshot()
 	tip:AddLine("Doctor's Raid Consumables", 1, 1, 1)
 	if not state then tip:AddLine("Unavailable"); return end
-	local summary = state.total == 0 and "No buff goals configured"
+	local summary = state.total == 0 and "No buff consumables selected"
 		or state.unknown > 0 and "Aura unavailable / restricted; percentage unknown"
 		or state.percent .. "% buffed (" .. state.active .. "/" .. state.total .. " goals)"
 	tip:AddLine((state.enabled and "" or "Off — ") .. summary, 1, 1, 1, true)
@@ -297,47 +291,32 @@ function ns.AddRaidConsumableTooltip(tip)
 		end
 	end
 	for _, goal in ipairs(state.goals) do
-		tip:AddLine(goal.key .. ": " .. itemName(goal.id) .. " — " .. goal.status, 1, 1, 1, true)
+		local names = {}
+		for _, id in ipairs(goal.ids) do names[#names + 1] = itemName(id) end
+		tip:AddLine(goal.key .. ": " .. table.concat(names, " OR ") .. " — " .. goal.status, 1, 1, 1, true)
 	end
 	tip:AddLine("Left-click: one missing goal from usable bags, outside combat. Flasks always require confirmation.",
 		1, 1, 1, true)
-	tip:AddLine("Right-click: compatible goals and tracked inventory. Inventory-only items never count as buff goals.",
+	tip:AddLine("Right-click: My Raid Consumables checklist. Each buff slot needs ANY selected alternative; inventory-only items count only.",
 		1, 1, 1, true)
 end
 
 function ns.ShowRaidConsumableMenu(frame)
 	local settings = ns.InitializeRaidConsumables()
 	MenuUtil.CreateContextMenu(frame, function(_, root)
-		root:CreateTitle("Doctor's Raid Consumables")
+		root:CreateTitle("My Raid Consumables")
 		if not settings then return end
 		root:CreateCheckbox("Enable (this character)", function() return settings.enabled end,
 			function() ns.SetRaidConsumableEnabled(not settings.enabled) end)
 		local ids = {}
 		for id in pairs(ns.RAID_CONSUMABLES) do ids[#ids + 1] = id end
 		table.sort(ids)
-		for _, goal in ipairs(ns.RAID_CONSUMABLE_GOALS) do
-			local key = goal.key
-			local row = root:CreateButton(goal.label)
-			row:CreateRadio("No goal", function() return settings.goals[key] == nil end,
-				function() ns.SetRaidConsumableGoal(key, nil) end)
-			for _, id in ipairs(ids) do
-				if ns.RAID_CONSUMABLES[id].goal == key then
-					row:CreateRadio(itemName(id), function() return settings.goals[key] == id end,
-						function() ns.SetRaidConsumableGoal(key, id) end)
-				end
-			end
+		for _, id in ipairs(ids) do
+			root:CreateCheckbox(itemName(id), function() return settings.tracked[id] == true end,
+				function() ns.SetRaidConsumableTracked(id, not settings.tracked[id]) end)
 		end
-		for _, group in ipairs(ns.RAID_CONSUMABLE_GROUPS) do
-			local row = root:CreateButton("Track inventory — " .. group.label)
-			for _, id in ipairs(ids) do
-				if ns.RAID_CONSUMABLES[id].group == group.key then
-					row:CreateCheckbox(itemName(id), function() return settings.tracked[id] == true end,
-						function() ns.SetRaidConsumableTracked(id, not settings.tracked[id]) end)
-				end
-			end
-		end
-		root:CreateTitle("Conservative alchemy: one flask OR one elixir, never both.")
-		root:CreateTitle("Weapon enchants: inventory only; no guessed enchant IDs or slots.")
+		root:CreateTitle("One alchemy, food and alcohol goal: ANY checked alternative satisfies its slot.")
+		root:CreateTitle("Potions, runes, utility and weapon enchants: inventory counts only.")
 		if InCombatLockdown() then root:CreateTitle("Changes and consumption locked during combat.") end
 	end)
 end

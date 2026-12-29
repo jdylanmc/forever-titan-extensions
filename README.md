@@ -12,7 +12,8 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
 - **Spec Swapping**: toggle Primary/Secondary, then optionally equip the
   destination's native equipment set after confirmed activation. Mappings are
   per character. Manual talent changes never equip gear.
-- **Doctor's Raid Consumables**: opt-in character-specific buff goals, grouped
+- **Doctor's Raid Consumables**: one **My Raid Consumables** checklist with automatic
+  compatible character-specific buff goals, grouped
   bag and cached character-bank counts, and one missing-goal item per Titan
   click. Every flask requires its own secure confirmation-button click.
   Unknown auras fail closed; potions, runes, utility and unverified weapon

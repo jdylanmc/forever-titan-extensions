@@ -130,10 +130,10 @@ function ns.CreateSettings(parent, prefix)
 	end
 	local gearStatus = label("")
 	label("Doctor's Raid Consumables — independent; this character; off by default")
-	button("RaidConsumables", "Doctor's Raid Consumables — goals and inventory",
+	button("RaidConsumables", "My Raid Consumables",
 		function(self) ns.ShowRaidConsumableMenu(self) end)
-	label("Choose compatible buff goals separately from tracked inventory. Out-of-stock goals still count.\n"
-		.. "One flask OR one elixir; one food buff; one alcohol buff. Equivalent items satisfy one goal.\n"
+	label("Check the consumables you want to track in one list. Buff goals follow your selections automatically.\n"
+		.. "One alchemy, food and alcohol goal; ANY checked alternative satisfies its slot. Out-of-stock goals still count.\n"
 		.. "Potions, runes, utility and unverified weapon enchants are inventory-only.\n"
 		.. "Character-bank counts remain cached while closed; unread counts are unknown, never assumed zero.\n"
 		.. "Titan clicks use one carried usable missing-goal item outside combat. EVERY flask requires\n"

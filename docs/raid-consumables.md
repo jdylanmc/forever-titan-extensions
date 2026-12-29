@@ -7,15 +7,16 @@ in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
 
 ## Configure
 
-- Choose one alchemy goal: a particular flask **or** Elixir of the Mongoose.
-  This intentionally conservative first catalogue does not promise every
-  possible elixir stack. Never select mutually exclusive flask goals together.
-- Choose one food-buff goal and one alcohol-buff goal independently.
+- Open **My Raid Consumables** and check each item you want to track. One flat
+  checklist controls both inventory and automatic buff goals; uncheck any item
+  to remove it from both. The independent character enable switch is unchanged.
+- Checked persistent buffs form at most three compatible slots: alchemy, food
+  and alcohol. **Any checked alternative** satisfies its slot. Multiple flasks
+  or a flask and an elixir never demand simultaneous incompatible effects or
+  increase the denominator. All checked items remain inventory-tracked.
 - Equivalent items with the same verified granted aura satisfy **one** goal.
-  Track an equivalent food to permit using it when the preferred food is absent.
-- Track inventory independently in eight groups: flasks, elixirs, potions,
-  food, alcohol, weapon buffs, runes and utility. Selecting a goal also tracks
-  its item; remove the goal before untracking that particular item.
+  When a slot is missing, the lowest item ID among its currently usable checked
+  carried alternatives is chosen. No unchecked item is enabled or consumed.
 - Potions, runes, utility and Dense Sharpening Stone are **inventory-only**.
   Weapon-slot enchant identities/application are not verified; there are no
   weapon goals, automatic weapon choices or guessed enchant IDs.
@@ -25,13 +26,24 @@ not guessed or inferred from names, item levels, neighboring IDs or Classic.
 Food choices reuse this addon's documented granted-aura catalogue unchanged.
 No class-buff requests or announcements are included.
 
+### Existing settings
+
+The one-time checklist migration retains all valid previously tracked items
+and explicitly selected valid goal items, plus the enable flag and inventory
+cache. Old independent goal controls are removed. A previously inventory-tracked
+persistent buff now contributes to its automatic slot; inventory-only items
+still contribute counts only. Checked alternatives are never silently discarded.
+The versioned migration cannot re-enable an unchecked legacy goal after reload.
+
 ## Percentage and inventory
 
 The percentage is `floor(active configured goals / configured goals * 100)`.
 No active goals gives **0%**; all active gives **100%**. Out-of-stock or bank-only
 goals remain in the denominator. No goals gives **No goals**, not 100%.
-Any unreadable/restricted configured aura gives **Aura unknown**, not a false
-missing buff or a guessed percentage. Permanent readable auras count as active.
+If no selected alternative in a slot is active and any of its auras is
+unreadable/restricted, that slot gives **Aura unknown**, not a false missing buff
+or a guessed percentage. A readable active alternative proves the slot satisfied
+even if another is unreadable. Permanent readable auras count as active.
 Expiry is checked against the native expiration time, not a local timer.
 
 Hover lists each tracked item by group with **bags / character bank / total**.
@@ -115,13 +127,14 @@ Live Forever tooltip evidence:
 | Supported foods | Existing reviewed granted auras | [Food source chains](food-buffs.md#verified-grant-chains) |
 
 Flask item and buff text explicitly says one flask at a time. The alchemy
-selector further restricts all supported flasks/elixirs to a single goal;
+slot further restricts all supported flasks/elixirs to a single alternative goal;
 this is conservative product behavior, not a claim about all game stacking.
 Food and alcohol stacking combinations need live acceptance for the selected
 character. Equivalence means identical verified aura identity, not equal
 potency; the aura cannot identify which food originally supplied it. A newly
-chosen alchemy goal can replace an existing different flask after explicit
-confirmation; no buff cancellation API is called.
+checked alchemy alternative is only actionable while no checked alchemy buff
+is active, and flasks always require explicit confirmation. An unchecked active
+buff does not satisfy a slot. No buff cancellation API is called.
 
 ## Verification and manual acceptance
 
@@ -133,7 +146,8 @@ Mocks **cannot establish secure execution, taint freedom or game compatibility**
 Before calling this ready in game, independently review and install the
 integrated candidate. Then:
 
-1. Enable the fifth Titan entry and configure known carried goals.
+1. Enable the fifth Titan entry and check known carried consumables in
+   **My Raid Consumables**. Uncheck/recheck them and reload; no hidden selections.
 2. Confirm 0%, partial percentage and 100% with actual aura gains/expiry.
 3. Confirm bank-only goals count but cannot consume; open/close/reload the bank
    and inspect cached/unread labels and quantities.

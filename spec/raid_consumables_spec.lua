@@ -36,7 +36,8 @@ local function setup(saved, broker)
 	end
 	function world:refresh() ns.RefreshRaidConsumables(); return ns.RaidConsumableSnapshot() end
 	function world:goal(key, id)
-		assert.is_true(ns.SetRaidConsumableGoal(key, id))
+		assert.equals(key, ns.RAID_CONSUMABLES[id].goal)
+		assert.is_true(ns.SetRaidConsumableTracked(id, true))
 		assert.is_true(ns.SetRaidConsumableEnabled(true))
 		return ns.RaidConsumableSnapshot()
 	end
@@ -130,8 +131,6 @@ describe("Raid Consumables goals and character cache", function()
 		for _, id in ipairs({ 13444, 12404, 12662, 17020 }) do
 			assert.is_true(ns.SetRaidConsumableTracked(id, true))
 		end
-		assert.is_false(ns.SetRaidConsumableGoal("weapon", 12404))
-		assert.is_false(ns.SetRaidConsumableGoal("alchemy", 13444))
 		local state = world:refresh()
 		assert.equals(0, state.total); assert.is_nil(state.percent); assert.is_nil(state.action)
 	end)
@@ -149,17 +148,125 @@ describe("Raid Consumables goals and character cache", function()
 		assert.equals(1, state.active); assert.equals(100, state.percent); assert.is_nil(state.action)
 	end)
 
-	it("allows only one alchemy goal and preserves independent food and inventory choices", function()
+	it("keeps incompatible checked alchemy alternatives in one slot and permits unchecking any item", function()
 		local world, ns = setup()
 		world:goal("alchemy", 13512)
 		world:goal("food", 13932)
 		world:goal("alchemy", 13452)
 		local config = ns.InitializeRaidConsumables()
-		assert.equals(13452, config.goals.alchemy)
-		assert.equals(13932, config.goals.food)
+		assert.is_nil(config.goals)
 		assert.is_true(config.tracked[13512])
 		assert.equals(2, world:refresh().total)
-		assert.is_false(ns.SetRaidConsumableTracked(13452, false))
+		world.auras[17628] = { spellId = 17628, expirationTime = 0 }
+		world:add(13452, 2)
+		local state = world:refresh()
+		assert.equals(50, state.percent); assert.is_nil(state.action)
+		assert.is_true(ns.SetRaidConsumableTracked(13452, false))
+		assert.is_true(ns.SetRaidConsumableTracked(13512, false))
+		state = world:refresh()
+		assert.equals(1, state.total); assert.equals(0, state.percent)
+		assert.is_nil(config.tracked[13452]); assert.is_nil(config.tracked[13512])
+	end)
+
+	it("uses deterministic checked alternatives without requiring incompatible effects or hidden items", function()
+		local world, ns = setup()
+		world:add(13512, 2); world:add(13452, 3); world:add(13510, 4)
+		world:goal("alchemy", 13512); world:goal("alchemy", 13452)
+		local state = world:refresh()
+		assert.equals(1, state.total); assert.equals(13452, state.action.id)
+		assert.equals(0, state.percent); assert.is_nil(state.bags[13510])
+		ns.SetRaidConsumableTracked(13452, false)
+		assert.equals(13512, world:refresh().action.id)
+		world.auras[17538] = { spellId = 17538, expirationTime = 0 }
+		assert.equals(0, world:refresh().percent)
+		world.auras[17628] = { spellId = 17628, expirationTime = 0 }
+		assert.equals(100, world:refresh().percent)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+	end)
+
+	it("treats different food buffs as alternatives and only counts unknown when no checked aura is active", function()
+		local world, ns = setup()
+		world:goal("food", 13932)
+		local other
+		for id, item in pairs(ns.RAID_CONSUMABLES) do
+			if item.goal == "food" and item.aura ~= ns.RAID_CONSUMABLES[13932].aura then other = id; break end
+		end
+		assert.is_truthy(other)
+		ns.SetRaidConsumableTracked(other, true)
+		world:add(other, 2)
+		assert.equals(1, world:refresh().total)
+		assert.equals(other, ns.RaidConsumableSnapshot().action.id)
+		world.env.C_UnitAuras.GetPlayerAuraBySpellID = function(spell)
+			if spell == ns.RAID_CONSUMABLES[other].aura then error("restricted") end
+			return world.auras[spell]
+		end
+		assert.equals(1, world:refresh().unknown)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		world.auras[1249519] = { spellId = 1249519, expirationTime = 0 }
+		assert.equals(100, world:refresh().percent)
+		assert.equals(0, ns.RaidConsumableSnapshot().unknown)
+	end)
+
+	it("migrates only valid legacy selections once and never restores an unchecked goal after reload", function()
+		local saved = { raidConsumables = { enabled = true,
+			tracked = { [787] = true, [13444] = true, [13511] = false, [999999] = true },
+			goals = { alchemy = 13512, food = 13932, alcohol = 13444, weapon = 12404 },
+			cache = { bank = { [13512] = 7 }, bankAt = 123 } } }
+		local world, ns = setup(saved)
+		local config = ns.InitializeRaidConsumables()
+		for _, id in ipairs({ 787, 13444, 13512, 13932 }) do assert.is_true(config.tracked[id]) end
+		for _, id in ipairs({ 13511, 999999, 12404 }) do assert.is_nil(config.tracked[id]) end
+		assert.is_nil(config.goals); assert.equals(1, config.checklistVersion)
+		assert.equals(2, world:refresh().total)
+		assert.is_true(ns.SetRaidConsumableTracked(13512, false))
+		-- Stale legacy data must not override the versioned checklist.
+		config.goals = { alchemy = 13512 }
+		local reload, nextNS = setup(saved)
+		assert.is_nil(nextNS.InitializeRaidConsumables().tracked[13512])
+		assert.equals(1, reload:refresh().total)
+		assert.equals(7, nextNS.InitializeRaidConsumables().cache.bank[13512])
+	end)
+
+	it("builds one flat checklist and its actual callbacks toggle goals and counts off and on", function()
+		local world, ns = setup()
+		world:add(13512, 2); world:add(13444, 3)
+		local rows, titles = {}, {}
+		local root = {
+			CreateTitle = function(_, title) titles[#titles + 1] = title end,
+			CreateCheckbox = function(_, name, checked, toggle)
+				assert.is_nil(rows[name])
+				rows[name] = { checked = checked, toggle = toggle }
+			end,
+			CreateButton = function() error("No category submenus") end,
+			CreateRadio = function() error("No separate goal controls") end,
+		}
+		world.env.MenuUtil = { CreateContextMenu = function(_, build) build(nil, root) end }
+		ns.ShowRaidConsumableMenu({})
+		assert.equals("My Raid Consumables", titles[1])
+		local count = 0
+		for id in pairs(ns.RAID_CONSUMABLES) do
+			count = count + 1
+			assert.is_false(rows["Item " .. id].checked())
+		end
+		local actual = 0
+		for _ in pairs(rows) do actual = actual + 1 end
+		assert.equals(count + 1, actual)
+		rows["Enable (this character)"].toggle()
+		local flask, potion = rows["Item 13512"], rows["Item 13444"]
+		flask.toggle(); potion.toggle()
+		assert.is_true(flask.checked()); assert.is_true(potion.checked())
+		local state = world:refresh()
+		assert.equals(1, state.total); assert.equals(0, state.percent)
+		assert.equals(13512, state.action.id); assert.equals(3, state.bags[13444])
+		flask.toggle()
+		state = world:refresh()
+		assert.is_false(flask.checked()); assert.equals(0, state.total)
+		assert.is_nil(state.action); assert.is_nil(state.percent); assert.is_nil(state.tracked[13512])
+		flask.toggle()
+		assert.equals(13512, world:refresh().action.id)
+		world.combat = true
+		flask.toggle()
+		assert.is_true(flask.checked())
 	end)
 
 	it("persists across reload, never queries closed bank and never turns cache into carried items", function()
@@ -292,13 +399,36 @@ describe("Raid Consumables secure click contract model (not native execution)", 
 		world:click("DoctorsRaidConsumablesConfirm"); assert.equals(2, world.uses)
 	end)
 
+	it("invalidates flask confirmation after checklist off/on even when the same item is selected again", function()
+		local world, ns = setup(nil, true)
+		world:add(13512, 2); world:goal("alchemy", 13512); world:refresh(); world:click()
+		local toggle
+		world.env.MenuUtil = { CreateContextMenu = function(_, build)
+			build(nil, {
+				CreateTitle = function() end,
+				CreateCheckbox = function(_, name, _, callback)
+					if name == "Item 13512" then toggle = callback end
+				end,
+			})
+		end }
+		ns.ShowRaidConsumableMenu(world.titan)
+		toggle(); toggle()
+		world:click("DoctorsRaidConsumablesConfirm")
+		assert.is_nil(world.uses)
+		assert.is_nil(world.named.DoctorsRaidConsumablesConfirm.attributes.type1)
+		world:tick(0.2); world:click()
+		assert.is_nil(world.uses)
+		world:click("DoctorsRaidConsumablesConfirm")
+		assert.equals(1, world.uses)
+	end)
+
 	it("fails confirmation closed when item count, slot, goal, aura or Titan geometry changes", function()
 		for _, mode in ipairs({ "count", "slot", "goal", "aura", "geometry", "secret", "lock", "disabled" }) do
 			local world, ns = setup(nil, true)
 			world:add(13512, 2); world:goal("alchemy", 13512); world:refresh(); world:click()
 			if mode == "count" then world.items[13512].count = 1
 			elseif mode == "slot" then world.bags[0] = { 17020, 13512 }; world.items[17020] = { count = 1 }
-			elseif mode == "goal" then ns.SetRaidConsumableGoal("alchemy", 13511)
+			elseif mode == "goal" then ns.SetRaidConsumableTracked(13512, false); ns.SetRaidConsumableTracked(13511, true)
 			elseif mode == "aura" then world.auras[17628] = { spellId = 17628, expirationTime = 50 }
 			elseif mode == "geometry" then world.titan.left = 101
 			elseif mode == "secret" then world.auraSecret = true
