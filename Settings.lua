@@ -27,7 +27,7 @@ function ns.CreateSettings(parent, prefix, section)
 		items[#items + 1] = { object = object, label = true }
 		return object
 	end
-	local function check(key, text)
+	local function check(key, text, getter, setter)
 		local control = CreateFrame("CheckButton", prefix .. key, panel, "UICheckButtonTemplate")
 		control:SetSize(26, 26)
 		local caption = control:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -37,11 +37,12 @@ function ns.CreateSettings(parent, prefix, section)
 		caption:SetText(text)
 		items[#items + 1] = { object = control, caption = caption }
 		control:SetScript("OnClick", function(self)
-			ns.SetSmartConsumableSetting(key, self:GetChecked() == true)
+			if setter then setter(self:GetChecked() == true)
+			else ns.SetSmartConsumableSetting(key, self:GetChecked() == true) end
 		end)
-		controls[key] = control
+		controls[key] = getter and { object = control, get = getter } or control
 	end
-	local function dropdown(key, text, options)
+	local function dropdown(key, text, options, getter, setter)
 		label(text)
 		local control = CreateFrame("DropdownButton", prefix .. key, panel, "WowStyle1DropdownTemplate")
 		control:SetSize(340, 26)
@@ -49,11 +50,13 @@ function ns.CreateSettings(parent, prefix, section)
 		control:SetupMenu(function(_, root)
 			for _, option in ipairs(options) do
 				local value, caption = option[1], option[2]
-				root:CreateRadio(caption, function() return config[key] == value end,
-					function() ns.SetSmartConsumableSetting(key, value) end)
+				root:CreateRadio(caption, function() return (getter and getter() or config[key]) == value end,
+					function()
+						if setter then setter(value) else ns.SetSmartConsumableSetting(key, value) end
+					end)
 			end
 		end)
-		controls[key] = { object = control, options = options }
+		controls[key] = { object = control, options = options, get = getter }
 	end
 	local function button(key, text, action)
 		local control = CreateFrame("Button", prefix .. key, panel, "UIPanelButtonTemplate")
@@ -156,10 +159,12 @@ function ns.CreateSettings(parent, prefix, section)
 			.. "Titan clicks use one carried usable missing-goal item outside combat. EVERY flask requires\n"
 			.. "a separate confirmation-button click. Macros, bindings and Best Food / Water choices are unchanged.")
 	end
+	local raidMessages = {}
 	if not section or section == "raidBuffs" then
+		local raidConfig = ns.InitializeRaidBuffs()
 		label("Doctor's Raid Buffs — independent; this character; off by default")
-		button("RaidBuffs", "Doctor's Raid Buffs — toggles, roles and request messages",
-			function(self) ns.ShowRaidBuffMenu(self) end)
+		check("RaidBuffs", "Enable Doctor's Raid Buffs", function() return raidConfig.enabled end,
+			ns.SetRaidBuffEnabled)
 		label("Checks only your long-duration class buffs, with equivalent single/group ranks.\n"
 			.. "Each buff can be toggled; disabled and own-class buffs never count or request.\n"
 			.. "Unknown player class blocks requests; your class is checked again on every click.\n"
@@ -169,14 +174,58 @@ function ns.CreateSettings(parent, prefix, section)
 			.. "Configure exact messages per buff: {buff} is the buff name; {player} is YOUR name.\n"
 			.. "Unknown auras are not absent. Ambiguous hybrid roles need a Primary/Secondary profile.\n"
 			.. "Consumables stay in Raid Consumables; no procs, totems, shouts or short-duration buffs.")
+		local options = { { "AUTO", "AUTO" }, { "TANK", "TANK" }, { "MELEE", "MELEE" },
+			{ "CASTER", "CASTER" }, { "HEALER", "HEALER" } }
+		for index = 1, 2 do
+			local group = index
+			dropdown("RaidBuffProfile" .. group, ns.SpecGearGroupName(group) .. " — role profile", options,
+				function() return raidConfig.profiles[group] or "AUTO" end,
+				function(value) ns.SetRaidBuffProfile(group, value) end)
+		end
+		label("Per-buff tracking and exact messages. Save applies this buff only; Escape discards its draft.\n"
+			.. "Restore polite default discards this buff's draft. Settings never send chat.")
+		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+			local buff = goal
+			check("RaidBuffEnabled" .. buff.key, buff.name,
+				function() return raidConfig.buffEnabled[buff.key] end,
+				function(enabled) ns.SetRaidBuffGoalEnabled(buff.key, enabled) end)
+			local input = CreateFrame("EditBox", prefix .. "RaidBuffMessage" .. buff.key, panel, "InputBoxTemplate")
+			input:SetSize(340, 28)
+			input:SetAutoFocus(false)
+			input:SetMaxLetters(255)
+			local message = { object = input, key = buff.key }
+			items[#items + 1] = message
+			raidMessages[#raidMessages + 1] = message
+			input:SetScript("OnEscapePressed", function(self)
+				self:SetText(ns.RaidBuffMessage(buff.key))
+				message.saved = self:GetText()
+				self:ClearFocus()
+			end)
+			button("RaidBuffSave" .. buff.key, "Save " .. buff.name .. " message", function()
+				if ns.SetRaidBuffMessage(buff.key, input:GetText()) then input:ClearFocus()
+				else ns.AnnouncementNotice("Raid Buffs: message must be nonempty, one line, at most 255 bytes.") end
+			end)
+			button("RaidBuffReset" .. buff.key, "Restore polite default", function()
+				message.saved = nil
+				ns.SetRaidBuffMessage(buff.key, nil)
+				input:ClearFocus()
+			end)
+		end
 	end
 	function panel:Refresh()
 		for key, control in pairs(controls) do
 			if control.options then
+				local value = control.get and control.get() or config[key]
 				for _, option in ipairs(control.options) do
-					if config[key] == option[1] then control.object:OverrideText(option[2]) end
+					if value == option[1] then control.object:OverrideText(option[2]) end
 				end
+			elseif control.get then control.object:SetChecked(control.get())
 			else control:SetChecked(config[key]) end
+		end
+		for _, message in ipairs(raidMessages) do
+			local saved = ns.RaidBuffMessage(message.key)
+			if message.saved == nil or message.object:GetText() == message.saved then message.object:SetText(saved) end
+			message.saved = saved
 		end
 		if status then status:SetText(ns.SmartConsumableState()) end
 		if gearStatus then
@@ -217,6 +266,7 @@ function ns.CreateSettings(parent, prefix, section)
 	end
 	ns.WatchSmartConsumables(refresh)
 	ns.WatchSpecGear(refresh)
+	if not section or section == "raidBuffs" then ns.WatchRaidBuffs(refresh) end
 	panel:SetScript("OnShow", refresh)
 	panel:Refresh()
 	return panel
@@ -286,4 +336,14 @@ function ns.RegisterSettings()
 	selectTab("general")
 	ns.SettingsCategory = Settings.RegisterCanvasLayoutCategory(panel, "Doctor's Titan Extensions")
 	Settings.RegisterAddOnCategory(ns.SettingsCategory)
+	function ns.OpenSettingsTab(key)
+		for _, page in ipairs(pages) do
+			if page.key == key then
+				selectTab(key)
+				Settings.OpenToCategory(ns.SettingsCategory:GetID())
+				return true
+			end
+		end
+		return false
+	end
 end

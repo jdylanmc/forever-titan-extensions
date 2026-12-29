@@ -127,14 +127,13 @@ describe("Doctor's tabbed settings", function()
 		local world, ns, rows = setup()
 		local called = {}
 		for _, name in ipairs({ "ShowFoodChoiceMenu", "ShowWaterChoiceMenu",
-			"ShowRaidConsumableMenu", "ShowRaidBuffMenu" }) do
+			"ShowRaidConsumableMenu" }) do
 			ns[name] = function(frame) called[#called + 1] = { name, frame.name } end
 		end
 		for _, entry in ipairs({
 			{ "Best Food", "FoodChoices", "ShowFoodChoiceMenu" },
 			{ "Best Water", "WaterChoices", "ShowWaterChoiceMenu" },
 			{ "Raid Consumables", "RaidConsumables", "ShowRaidConsumableMenu" },
-			{ "Raid Buffs", "RaidBuffs", "ShowRaidBuffMenu" },
 		}) do
 			select(rows, entry[1])
 			local control = world.named["DoctorsTitanExtensions" .. entry[2]]
@@ -155,5 +154,89 @@ describe("Doctor's tabbed settings", function()
 			for _, tab in ipairs(row.tabs) do width = width + tab:GetWidth() + 8 end
 			assert.is_true(width <= 420 - 52)
 		end
+	end)
+
+	it("configures raid enable, per-buff toggles and both profiles directly in the Raid Buffs tab", function()
+		local world, ns, rows = setup(nil, { raidBuffs = { messages = { mark = "Custom {buff}" },
+			profiles = { [1] = "CASTER", [2] = "HEALER" } } })
+		world.env.MenuUtil = { CreateContextMenu = function() error("Raid Buffs must not open context menus") end }
+		select(rows, "Raid Buffs")
+		local function control(key) return world.named["DoctorsTitanExtensions" .. key] end
+		assert.is_false(control("RaidBuffs"):GetChecked())
+		control("RaidBuffs"):Click()
+		assert.is_true(ns.InitializeRaidBuffs().enabled)
+		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+			local toggle = control("RaidBuffEnabled" .. goal.key)
+			assert.is_true(toggle:IsVisible())
+			assert.is_true(toggle:GetChecked())
+			toggle:Click()
+			assert.is_false(ns.InitializeRaidBuffs().buffEnabled[goal.key])
+			toggle:Click()
+			assert.is_true(ns.InitializeRaidBuffs().buffEnabled[goal.key])
+			assert.is_true(control("RaidBuffMessage" .. goal.key):IsVisible())
+		end
+		for index, choice in ipairs({ "MELEE", "TANK" }) do
+			local dropdown = control("RaidBuffProfile" .. index)
+			for _, option in ipairs(dropdown.menu) do
+				if option.label == choice then option.action() end
+			end
+			assert.equals(choice, ns.InitializeRaidBuffs().profiles[index])
+			assert.equals(choice, dropdown.text)
+		end
+		ns.SetRaidBuffEnabled(false)
+		ns.SetRaidBuffGoalEnabled("mark", false)
+		ns.SetRaidBuffProfile(2, "HEALER")
+		assert.is_false(control("RaidBuffs"):GetChecked())
+		assert.is_false(control("RaidBuffEnabledmark"):GetChecked())
+		assert.equals("HEALER", control("RaidBuffProfile2").text)
+		assert.equals("Custom {buff}", ns.RaidBuffMessage("mark"))
+		assert.equals(0, #world.chat)
+	end)
+
+	it("edits exact messages inline, preserves drafts on refresh and navigation, and resets without chat", function()
+		local world, ns, rows = setup()
+		select(rows, "Raid Buffs")
+		local function control(key) return world.named["DoctorsTitanExtensions" .. key] end
+		local input = control("RaidBuffMessagefortitude")
+		local default = ns.RaidBuffMessage("fortitude")
+		assert.equals(default, input:GetText())
+		input:SetText("Exact {player}: {buff} 100%")
+		ns.SetRaidBuffGoalEnabled("mark", false)
+		ns.RefreshRaidBuffs()
+		select(rows, "Best Food"); select(rows, "Raid Buffs")
+		assert.equals("Exact {player}: {buff} 100%", input:GetText())
+		assert.equals(default, ns.RaidBuffMessage("fortitude"))
+		control("RaidBuffSavefortitude"):Click()
+		assert.equals("Exact {player}: {buff} 100%", ns.RaidBuffMessage("fortitude"))
+		input:SetText("Invalid\nmessage")
+		control("RaidBuffSavefortitude"):Click()
+		assert.equals("Exact {player}: {buff} 100%", ns.RaidBuffMessage("fortitude"))
+		assert.equals("Invalid\nmessage", input:GetText())
+		input:Fire("OnEscapePressed")
+		assert.equals("Exact {player}: {buff} 100%", input:GetText())
+		input:SetText("Discard draft")
+		control("RaidBuffResetfortitude"):Click()
+		assert.equals(default, ns.RaidBuffMessage("fortitude"))
+		assert.equals(default, input:GetText())
+		ns.SetRaidBuffMessage("fortitude", "Externally updated")
+		assert.equals("Externally updated", input:GetText())
+		assert.is_nil(world.named.DoctorsRaidBuffMessageEditor)
+		assert.equals(0, #world.chat)
+	end)
+
+	it("routes Raid Buffs right-click and legacy entry directly to the selected native settings tab", function()
+		local world, ns, rows = setup()
+		world.env.MenuUtil = { CreateContextMenu = function() error("No Raid Buffs right-click menu") end }
+		select(rows, "Best Food")
+		world.settings.panel:Hide()
+		world.objects.DoctorsRaidBuffs.OnClick(nil, "RightButton")
+		assert.equals("raidBuffs", world.settings.panel.selectedTab)
+		visible(world, "RaidBuffs")
+		select(rows, "General")
+		ns.ShowRaidBuffMenu(nil)
+		assert.equals("raidBuffs", world.settings.panel.selectedTab)
+		assert.is_false(ns.OpenSettingsTab("not-a-tab"))
+		assert.equals("raidBuffs", world.settings.panel.selectedTab)
+		assert.equals(0, #world.chat)
 	end)
 end)

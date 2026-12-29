@@ -455,6 +455,8 @@ describe("native spec and gear toggle", function()
 
 	it("synchronizes character mappings between native settings and the Custom form", function()
 		local world, ns = setup()
+		world:load("RaidBuffCatalog.lua")
+		world:load("RaidBuffs.lua")
 		world:load("Settings.lua")
 		ns.InitializeSmartConsumables = function() return {} end
 		ns.WatchSmartConsumables = function() end

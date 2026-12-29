@@ -246,7 +246,7 @@ function ns.AddRaidBuffTooltip(tooltip)
 			.. (#row.providers > 0 and table.concat(row.providers, ", ") or "none observed"), 1, 1, 1, true)
 	end
 	tooltip:AddLine("One request per left-click: RAID in raids, otherwise PARTY. 3s global / 30s per buff.")
-	tooltip:AddLine("Right-click: enable, tracked buffs, spec profiles and per-buff messages. No automatic announcements.")
+	tooltip:AddLine("Right-click opens the Raid Buffs settings tab: enable, tracked buffs, profiles and exact messages.")
 end
 
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",

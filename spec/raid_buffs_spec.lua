@@ -45,32 +45,8 @@ local function setup(saved, broker, preserve)
 		function library:GetDataObjectByName(name) return world.objects[name] end
 		function library:NewDataObject(name, object) world.objects[name] = object; return object end
 		env.LibStub = function() return library end
-		local create = env.CreateFrame
-		env.CreateFrame = function(...)
-			local frame = create(...)
-			function frame:SetFrameStrata(value) self.strata = value end
-			return frame
-		end
-		local function menu()
-			local root = { children = {} }
-			function root:CreateTitle(label) self.children[#self.children + 1] = { label = label } end
-			function root:CreateButton(label, action)
-				local child = menu()
-				child.label, child.action = label, action
-				self.children[#self.children + 1] = child
-				return child
-			end
-			function root:CreateRadio(label, selected, action)
-				local child = self:CreateButton(label, action)
-				child.selected = selected
-				return child
-			end
-			root.CreateCheckbox = root.CreateRadio
-			return root
-		end
-		env.MenuUtil = { CreateContextMenu = function(frame, callback)
-			world.menu = menu(); callback(frame, world.menu)
-		end }
+		ns.OpenSettingsTab = function(key) world.openedTab = key; return true end
+		env.MenuUtil = { CreateContextMenu = function() error("Raid Buffs must not open context menus") end }
 		world:load("RaidBuffsBroker.lua")
 		world:event("PLAYER_LOGIN")
 	end
@@ -322,6 +298,7 @@ describe("Doctor's Raid Buffs", function()
 		assert.matches("aura unknown", object.text)
 		ns.AddRaidBuffTooltip({ AddLine = function() end })
 		object.OnClick(nil, "RightButton")
+		assert.equals("raidBuffs", world.openedTab)
 		assert.equals(0, #world.chat)
 		object.OnClick(nil, "LeftButton")
 		assert.equals(1, #world.chat)
@@ -329,26 +306,6 @@ describe("Doctor's Raid Buffs", function()
 		object.OnClick(nil, "LeftButton")
 		assert.matches("Not in a party", world.messages[#world.messages])
 		assert.equals(1, #world.chat)
-	end)
-
-	it("provides per-buff edit/save/cancel/reset controls without sending chat", function()
-		local world, ns = setup(nil, true)
-		ns.ShowRaidBuffMenu(nil)
-		local messages = world.menu.children[5]
-		local fortitude = messages.children[1]
-		fortitude.children[1].action()
-		local editor = world.named.DoctorsRaidBuffMessageEditor
-		editor.input:SetText("Exact {player} {buff} 100%")
-		for _, child in ipairs(editor.children) do
-			if child.text == "Save exact message" then child:Click() end
-		end
-		assert.equals("Exact {player} {buff} 100%", ns.RaidBuffMessage("fortitude"))
-		fortitude.children[1].action(); editor.input:SetText("Discard this")
-		editor.input:Fire("OnEscapePressed")
-		assert.equals("Exact {player} {buff} 100%", ns.RaidBuffMessage("fortitude"))
-		fortitude.children[2].action()
-		assert.matches("Could I please", ns.RaidBuffMessage("fortitude"))
-		assert.equals(0, #world.chat)
 	end)
 
 	it("excludes every own-class family including group equivalents from goals and requests", function()
@@ -451,31 +408,6 @@ describe("Doctor's Raid Buffs", function()
 		local reloaded, other = setup(world.env.DoctorsTitanExtensionsCharacterDB)
 		reloaded.units.player = nil
 		assert.is_false(other.RequestNextRaidBuff())
-		assert.equals(0, #world.chat)
-	end)
-
-	it("offers all per-buff toggles through the shared settings menu without changing messages or sending", function()
-		local world, ns = setup(nil, true)
-		world.units.player = "DRUID"
-		ns.SetRaidBuffMessage("mark", "Keep this")
-		ns.ShowRaidBuffMenu(nil)
-		local toggles
-		for _, child in ipairs(world.menu.children) do
-			if child.label == "Tracked buffs" then toggles = child end
-		end
-		assert.equals(#ns.RAID_BUFF_GOALS, #toggles.children)
-		for index, goal in ipairs(ns.RAID_BUFF_GOALS) do
-			local toggle = toggles.children[index]
-			assert.equals(goal.name, toggle.label)
-			assert.is_true(toggle.selected())
-			toggle.action()
-			assert.is_false(toggle.selected())
-			assert.is_nil(world:row(goal.key))
-			toggle.action()
-			assert.is_true(toggle.selected())
-		end
-		assert.is_nil(world:row("mark"))
-		assert.equals("Keep this", ns.RaidBuffMessage("mark"))
 		assert.equals(0, #world.chat)
 	end)
 

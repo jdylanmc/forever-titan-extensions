@@ -42,8 +42,9 @@ Each tab scrolls independently. Reopening keeps the last tab and scroll position
 until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain
 per character. Raid Consumables opens the existing flat **My Raid Consumables**
-checklist; Raid Buffs opens shared per-buff toggles, roles and exact message controls.
-The same Raid Buffs controls are available from Titan right-click.
+checklist; Raid Buffs contains inline enable, per-buff toggles, role profiles and
+exact-message inputs with per-buff save/default controls. Raid Buffs Titan
+right-click opens that tab directly, not a context menu or separate editor.
 Click or drag a consumable helper from settings to a Blizzard action bar.
 Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
 carried consumable, then enable that entry's option (both default off).

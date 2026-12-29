@@ -1,7 +1,8 @@
 # Doctor's Raid Buffs
 
 Independent Titan broker `DoctorsRaidBuffs`, named **Doctor's Raid Buffs**.
-Off by default. `/dte` or right-click opens its separate settings section.
+Off by default. `/dte` → **Raid Buffs** opens its dedicated settings tab.
+Titan right-click opens that tab directly, without a context menu or separate editor.
 Character-specific enable, per-buff toggles, messages and Primary/Secondary profiles persist in
 `DoctorsTitanExtensionsCharacterDB.raidBuffs`. No consumable settings are shared.
 
@@ -28,9 +29,9 @@ without a provider, active/unknown status, provider names and pending requests.
 - Every listed single/group rank satisfies the same goal, regardless of rank
   strength. An active readable equivalent wins over unknown other equivalents.
 
-**Raid Buffs** tab → **Doctor's Raid Buffs — toggles, roles and request messages**
-or Titan right-click → **Tracked buffs** exposes one on/off checkbox for every
-listed buff. Each defaults on, preserving existing enabled-buff behavior;
+The **Raid Buffs** tab contains the overall enable checkbox, native Primary/Secondary
+profile selectors and one on/off checkbox for every listed buff. Each buff
+defaults on, preserving existing enabled-buff behavior;
 the broker itself remains off by default. Disabled buffs are excluded from
 goals, missing counts, unknown-aura counts and requests. There is no separate
 missing-percentage metric. Re-enabling restores tracking subject to class,
@@ -80,9 +81,12 @@ Chat API errors report restriction/unavailability and do not retry
 automatically. Native chat restrictions still apply; actual chat delivery
 and hardware authorization need in-game acceptance.
 
-Right-click → **Per-buff request messages** → choose a buff → **Edit exact
-message**. Save changes settings only; Cancel preserves the previous message.
-Restore polite default is per buff. Default:
+Edit the exact-message input below each buff in the **Raid Buffs** tab, then
+click its **Save … message** button. Save changes settings only. Unsaved drafts
+survive tab navigation and status refreshes; **Escape** discards that input's
+draft and restores its saved value. **Restore polite default** resets that buff
+only and discards its draft. Invalid messages remain editable without changing
+the saved value. Default:
 
 ```text
 Could I please have {buff}? Thank you! - {player}
@@ -167,6 +171,8 @@ After independent integrated review and authorized installation:
    user macros and bindings; check native errors/taint logs.
 7. On a druid, verify Mark/Gift never appears among goals or requests, including
    with another druid present. Repeat with priest, mage and paladin families.
-8. Toggle each buff off/on from the tab's shared menu and Titan right-click.
+8. Right-click the Raid Buffs Titan entry and confirm the dedicated tab opens,
+   without a context menu. Toggle each buff off/on inline and edit/save/reset
+   its message. Check that drafts survive status refreshes and tab navigation.
    Check counts, no disabled requests, preserved messages/profiles after reload
    and fail-closed behavior while player class is unavailable.
