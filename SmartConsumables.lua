@@ -280,48 +280,33 @@ function ns.SetExtraFoodSelected(id, value)
 	return true
 end
 
-local function foodMenu(frame, root)
-	ns.RefreshSmartConsumables()
-	root:CreateTitle("Best Food — additional choices")
-	ns.AddSmartFoodBuffMenu("food", root)
-	root:CreateTitle("Adds to automatic choices; selected buff foods bypass Include buff foods.")
-	root:CreateTitle("Saved choices (uncheck to remove, including absent foods)")
-	local seen = {}
-	local function row(id, item)
-		seen[id] = true
+function ns.ExtraFoodSettingsSnapshot()
+	local rows, seen = {}, {}
+	local function row(id)
+		local item = foodInventory[id]
 		local name = item and item.name
 		if not name then
 			local ok, result = pcall(C_Item.GetItemInfo, id)
 			if ok then name = result end
 		end
 		if not text(name) then name = "item:" .. id end
-		root:CreateCheckbox(name .. " x" .. (item and item.count or 0),
-			function() return extraFood(id) end,
-			function() ns.SetExtraFoodSelected(id, not extraFood(id)) end)
+		rows[#rows + 1] = { id = id, name = name, count = item and item.count or 0, selected = extraFood(id) }
+		seen[id] = true
 	end
-	for _, id in ipairs(config.extraFoods) do row(id, foodInventory[id]) end
-	root:CreateTitle("Add from bags (supported restorative foods)")
+	for _, id in ipairs(config.extraFoods) do row(id) end
 	local ids = {}
 	for id in pairs(foodInventory) do if not seen[id] then ids[#ids + 1] = id end end
 	table.sort(ids)
-	for _, id in ipairs(ids) do row(id, foodInventory[id]) end
-	if not next(foodInventory) then root:CreateTitle("No supported restorative foods in bags.") end
-	if InCombatLockdown() then root:CreateTitle("Inventory refresh pending until combat ends.") end
-	if scanProblem then root:CreateTitle(scanProblem) end
-	root:CreateButton("All consumable settings", function() ns.ShowBrokerMenu(frame) end)
+	for _, id in ipairs(ids) do row(id) end
+	return rows, InCombatLockdown() and "Inventory refresh pending until combat ends." or scanProblem
 end
 
-function ns.ShowFoodChoiceMenu(frame)
-	if not config then ns.InitializeSmartConsumables() end
-	MenuUtil.CreateContextMenu(frame, foodMenu)
+function ns.ShowFoodChoiceMenu()
+	return ns.OpenSettingsTab("food")
 end
 
-function ns.ShowWaterChoiceMenu(frame)
-	MenuUtil.CreateContextMenu(frame, function(_, root)
-		root:CreateTitle("Best Water")
-		ns.AddSmartFoodBuffMenu("water", root)
-		root:CreateButton("All consumable settings", function() ns.ShowBrokerMenu(frame) end)
-	end)
+function ns.ShowWaterChoiceMenu()
+	return ns.OpenSettingsTab("water")
 end
 
 -- Keep offsets into the original bytes; never reserialize the user's lines.

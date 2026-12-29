@@ -49,8 +49,8 @@ describe("Doctor's tabbed settings", function()
 			local tab = select(rows, entry[1])
 			assert.is_true(tab:IsSelected())
 			visible(world, entry[2])
-			for _, name in ipairs(entry[1] == "Best Water" and { "waterPriority", "waterIcon", "WaterChoices", "water" }
-				or entry[1] == "Best Food" and { "foodPriority", "foodIcon", "FoodChoices", "food" }
+			for _, name in ipairs(entry[1] == "Best Water" and { "waterPriority", "waterIcon", "waterBuffEnabled", "waterBuffChoice", "water" }
+				or entry[1] == "Best Food" and { "foodPriority", "foodIcon", "foodBuffEnabled", "foodBuffChoice", "ExtraFoods", "food" }
 				or entry[1] == "Best Bandage" and { "bandageTarget", "bandageIcon", "bandage" }
 				or entry[1] == "Spec Swapping" and { "Gear2" } or {}) do
 				visible(world, name)
@@ -123,16 +123,13 @@ describe("Doctor's tabbed settings", function()
 		assert.equals(not before.enabled, config.enabled)
 	end)
 
-	it("uses the existing per-function menus and keeps all content scrollable", function()
+	it("keeps the parent-owned Raid Consumables launcher and all content scrollable", function()
 		local world, ns, rows = setup()
 		local called = {}
-		for _, name in ipairs({ "ShowFoodChoiceMenu", "ShowWaterChoiceMenu",
-			"ShowRaidConsumableMenu" }) do
+		for _, name in ipairs({ "ShowRaidConsumableMenu" }) do
 			ns[name] = function(frame) called[#called + 1] = { name, frame.name } end
 		end
 		for _, entry in ipairs({
-			{ "Best Food", "FoodChoices", "ShowFoodChoiceMenu" },
-			{ "Best Water", "WaterChoices", "ShowWaterChoiceMenu" },
 			{ "Raid Consumables", "RaidConsumables", "ShowRaidConsumableMenu" },
 		}) do
 			select(rows, entry[1])
@@ -154,6 +151,131 @@ describe("Doctor's tabbed settings", function()
 			for _, tab in ipairs(row.tabs) do width = width + tab:GetWidth() + 8 end
 			assert.is_true(width <= 420 - 52)
 		end
+	end)
+
+	it("routes remaining brokers and compatibility aliases directly without context menus", function()
+		local world, ns = setup()
+		world.env.MenuUtil = { CreateContextMenu = function() error("No broker context menus") end }
+		for _, entry in ipairs({
+			{ "ForeverMacroManagerFood", "food", "ShowFoodChoiceMenu" },
+			{ "ForeverMacroManagerWater", "water", "ShowWaterChoiceMenu" },
+			{ "ForeverMacroManagerBandage", "bandage", "ShowBandageMenu" },
+			{ "ForeverMacroManagerSpecGear", "spec", "ShowSpecGearMenu" },
+		}) do
+			ns.OpenSettingsTab("general")
+			world.settings.panel:Hide()
+			world.objects[entry[1]].OnClick(nil, "RightButton")
+			assert.equals(entry[2], world.settings.panel.selectedTab)
+			assert.is_true(world.settings.panel:IsShown())
+			ns.OpenSettingsTab("general")
+			ns[entry[3]](nil)
+			assert.equals(entry[2], world.settings.panel.selectedTab)
+		end
+		ns.ShowBrokerMenu(nil)
+		assert.equals("general", world.settings.panel.selectedTab)
+		ns.ShowFoodBuffMenu(nil)
+		assert.equals("food", world.settings.panel.selectedTab)
+		assert.equals(0, #world.chat)
+	end)
+
+	it("configures independent Smart Food Buffs inline and preserves depleted choices", function()
+		local world, ns, rows = setup()
+		world.bags[0][#world.bags[0] + 1], world.counts[249870] = 249870, 3
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		world.env.MenuUtil = { CreateContextMenu = function() error("No settings context menus") end }
+		for _, entry in ipairs({ { "food", "Best Food", 13932 }, { "water", "Best Water", 249870 } }) do
+			local kind, title, id = unpack(entry)
+			select(rows, title)
+			local enable = world.named["DoctorsTitanExtensions" .. kind .. "BuffEnabled"]
+			local choice = world.named["DoctorsTitanExtensions" .. kind .. "BuffChoice"]
+			assert.is_false(enable:GetChecked())
+			enable:Click()
+			assert.is_true(ns.SmartFoodBuffEnabled(kind))
+			choice:SetupMenu(choice.menuCallback)
+			for _, option in ipairs(choice.menu) do
+				if option.label == "Item " .. id .. " x" .. world.counts[id] then option.action() end
+			end
+			assert.equals(id, world.env.DoctorsTitanExtensionsDB.smartFoodBuffs[kind].selected)
+			assert.matches("Item " .. id, choice.text, 1, true)
+			world.counts[id] = 0
+			world:event("BAG_UPDATE_DELAYED"); world:tick()
+			assert.equals(id, world.env.DoctorsTitanExtensionsDB.smartFoodBuffs[kind].selected)
+			assert.matches("x0", choice.text, 1, true)
+			enable:Click()
+			assert.is_false(ns.SmartFoodBuffEnabled(kind))
+		end
+		assert.is_nil(world.named.DoctorsTitanExtensionsFoodChoices)
+		assert.is_nil(world.named.DoctorsTitanExtensionsWaterChoices)
+		assert.equals(13932, world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.selected)
+		assert.equals(249870, world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.water.selected)
+		local reload, reloaded = setup(copy(world.env.DoctorsTitanExtensionsDB))
+		assert.is_false(reloaded.SmartFoodBuffEnabled("food"))
+		assert.is_false(reloaded.SmartFoodBuffEnabled("water"))
+		assert.equals(13932, reload.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.selected)
+		assert.equals(249870, reload.env.DoctorsTitanExtensionsDB.smartFoodBuffs.water.selected)
+	end)
+
+	it("applies native finite-option controls to real preferences without sharing bandage flags", function()
+		local world, ns, rows = setup()
+		for _, entry in ipairs({
+			{ "General", "combined", "Exclude combined items", "NEITHER" },
+			{ "Best Water", "waterPriority", "Highest total restoration first", "RESTORATION" },
+			{ "Best Food", "foodPriority", "Highest total restoration first", "RESTORATION" },
+			{ "Best Bandage", "bandageTarget", "Living friendly target, otherwise self", "TARGET" },
+			{ "Best Bandage", "bandageIcon", "Custom: native macro picker choice", "MACRO" },
+		}) do
+			select(rows, entry[1])
+			local control = world.named["DoctorsTitanExtensions" .. entry[2]]
+			for _, option in ipairs(control.menu) do if option.label == entry[3] then option.action() end end
+			assert.equals(entry[4], ns.InitializeSmartConsumables()[entry[2]])
+			assert.equals(entry[3], control.text)
+		end
+		select(rows, "General")
+		world.named.DoctorsTitanExtensionsenabled:Click()
+		world.named.DoctorsTitanExtensionsbuffFood:Click()
+		assert.is_false(ns.InitializeSmartConsumables().enabled)
+		assert.is_true(ns.InitializeSmartConsumables().buffFood)
+		assert.is_true(ns.InitializeSmartConsumables().bandageEnabled)
+		select(rows, "Best Bandage")
+		world.named.DoctorsTitanExtensionsbandageEnabled:Click()
+		assert.is_false(ns.InitializeSmartConsumables().bandageEnabled)
+		assert.is_false(ns.InitializeSmartConsumables().enabled)
+	end)
+
+	it("edits carried and saved extra foods inline, refreshes without duplicate rows and guards pending choices", function()
+		local world, ns, rows = setup({ smartConsumables = { extraFoods = { 13935 } } })
+		select(rows, "Best Food")
+		local saved = world.named.DoctorsTitanExtensionsExtraFood13935
+		local carried = world.named.DoctorsTitanExtensionsExtraFood13932
+		assert.is_true(saved:IsVisible())
+		assert.is_true(saved:GetChecked())
+		assert.is_false(carried:GetChecked())
+		carried:Click()
+		assert.same({ 13935, 13932 }, ns.InitializeSmartConsumables().extraFoods)
+		saved:Click()
+		assert.same({ 13932 }, ns.InitializeSmartConsumables().extraFoods)
+		assert.is_false(saved:IsShown())
+		ns.RefreshSmartConsumables(); ns.RefreshFoodBuffs()
+		assert.equals(carried, world.named.DoctorsTitanExtensionsExtraFood13932)
+		world.combat = true
+		world:event("PLAYER_REGEN_DISABLED"); world:tick()
+		local choice = world.named.DoctorsTitanExtensionsfoodBuffChoice
+		choice:SetupMenu(choice.menuCallback)
+		for _, option in ipairs(choice.menu) do
+			if option.label == "Item 13932 x2" then option.action() end
+		end
+		assert.is_nil(world.env.DoctorsTitanExtensionsDB.smartFoodBuffs.food.selected)
+		assert.matches("pending", world.named.DoctorsTitanExtensionsfoodBuffStatus.text, 1, true)
+		saved:Click()
+		assert.same({ 13932 }, ns.InitializeSmartConsumables().extraFoods)
+		world.combat = false
+		world:event("PLAYER_REGEN_ENABLED"); world:tick()
+		select(rows, "General")
+		for _, key in ipairs({ "enabled", "buffFood", "combined" }) do visible(world, key) end
+		assert.is_false(carried:IsVisible())
+		select(rows, "Best Bandage")
+		assert.is_false(world.named.DoctorsTitanExtensionsenabled:IsVisible())
+		assert.is_true(world.named.DoctorsTitanExtensionsbandageEnabled:IsVisible())
 	end)
 
 	it("configures raid enable, per-buff toggles and both profiles directly in the Raid Buffs tab", function()

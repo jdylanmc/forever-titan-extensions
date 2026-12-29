@@ -35,10 +35,8 @@ local function selection(entry, immediate)
 	return state
 end
 
-local function menu(entry, frame)
-	if entry.kind == "bandage" then ns.ShowBandageMenu(frame)
-	elseif entry.kind == "food" then ns.ShowFoodChoiceMenu(frame)
-	else ns.ShowWaterChoiceMenu(frame) end
+local function settings(entry)
+	ns.OpenSettingsTab(entry.kind)
 end
 
 local function buffText(state)
@@ -75,7 +73,7 @@ local function tooltip(tip, entry)
 			tip:AddLine(state.buffStatus, 1, 1, 1, true)
 		end
 		if entry.kind == "food" then
-			tip:AddLine("Right-click: add or remove individual restorative foods, including buff foods.", 1, 1, 1, true)
+			tip:AddLine("Best Food settings: add or remove individual restorative foods, including buff foods.", 1, 1, 1, true)
 		end
 		if state and state.problem then tip:AddLine(state.problem, 1, 1, 1, true) end
 	end
@@ -191,8 +189,8 @@ local function register()
 			local icon, text = display(entry, true)
 			entry.object = library:GetDataObjectByName(entry.name) or library:NewDataObject(entry.name, {
 				type = "data source", label = entry.label, text = text, icon = icon,
-				OnClick = function(frame, mouse)
-					if mouse == "RightButton" then menu(entry, frame)
+				OnClick = function(_, mouse)
+					if mouse == "RightButton" then settings(entry)
 					elseif mouse == "LeftButton" then
 						targets()
 						unavailable(entry, InCombatLockdown() and "Consume target unavailable during combat."
@@ -252,8 +250,8 @@ local function create()
 			end
 		end)
 		-- Preserve native secure dispatch.
-		button:HookScript("OnClick", function(self, mouse)
-			if mouse == "RightButton" then menu(entry, self) end
+		button:HookScript("OnClick", function(_, mouse)
+			if mouse == "RightButton" then settings(entry) end
 		end)
 		button:SetScript("OnEnter", function(self) showTooltip(self, entry) end)
 		button:SetScript("OnLeave", function(self)

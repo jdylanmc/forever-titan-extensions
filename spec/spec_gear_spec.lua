@@ -461,8 +461,8 @@ describe("native spec and gear toggle", function()
 		ns.InitializeSmartConsumables = function() return {} end
 		ns.WatchSmartConsumables = function() end
 		ns.SmartConsumableState = function() return "" end
-		ns.CreateSettings(world.env.UIParent, "NativeSpec")
-		ns.CreateSettings(world.env.UIParent, "CustomSpec")
+		ns.CreateSettings(world.env.UIParent, "NativeSpec", "spec")
+		ns.CreateSettings(world.env.UIParent, "CustomSpec", "spec")
 		local native = world.named.NativeSpecGear2
 		local custom = world.named.CustomSpecGear2
 		native.menu[3].action()

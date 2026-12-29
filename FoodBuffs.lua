@@ -293,30 +293,31 @@ function ns.SetSmartFoodBuffChoice(kind, id)
 	return true
 end
 
-function ns.AddSmartFoodBuffMenu(kind, root)
-	ns.RefreshFoodBuffs(true)
-	local submenu = root:CreateButton("Smart Food Buffs")
+function ns.SmartFoodBuffSettingsSnapshot(kind, immediate)
+	if immediate then ns.RefreshFoodBuffs(true) end
 	local option = smart and smart[kind]
 	if not option then return end
-	submenu:CreateCheckbox("Enable (Titan clicks only)", function() return option.enabled end,
-		function() ns.SetSmartFoodBuffEnabled(kind, not option.enabled) end)
-	if option.selected then
-		submenu:CreateTitle("Chosen: item:" .. option.selected .. " x"
-			.. (inventory[option.selected] and inventory[option.selected].count or 0))
-	end
-	submenu:CreateTitle("Choose one carried, usable buff consumable")
 	local ids = {}
 	for id, item in pairs(inventory) do
 		if item.available and ns.SmartFoodBuffEligible(kind, id) then ids[#ids + 1] = id end
 	end
 	table.sort(ids)
+	local rows = {}
 	for _, id in ipairs(ids) do
 		local item = inventory[id]
-		submenu:CreateRadio(item.name .. " x" .. item.count, function() return option.selected == id end,
-			function() ns.SetSmartFoodBuffChoice(kind, id) end)
+		rows[#rows + 1] = { id = id, name = item.name, count = item.count }
 	end
-	if #ids == 0 then submenu:CreateTitle("No eligible supported buff consumables in bags.") end
-	if inventoryDirty or inventoryProblem then submenu:CreateTitle("Buff inventory unavailable or pending.") end
+	local chosen = option.selected and inventory[option.selected]
+	local name = chosen and chosen.name
+	if option.selected and not name then
+		local ok, result = pcall(C_Item.GetItemInfo, option.selected)
+		if ok and public(result) and type(result) == "string" then name = result end
+	end
+	return { enabled = option.enabled, selected = option.selected, choices = rows,
+		name = name or (option.selected and ("item:" .. option.selected)),
+		count = chosen and chosen.count or 0,
+		problem = (inventoryDirty or InCombatLockdown()) and "Buff inventory unavailable or pending."
+			or inventoryProblem }
 end
 
 function ns.SetFoodBuffSelected(id, selected)
@@ -361,43 +362,8 @@ function ns.SetFoodBuffPrevention(value)
 	return true
 end
 
-local function menu(_, root)
-	ns.RefreshFoodBuffs(true)
-	root:CreateTitle("Food Buffs")
-	if not config then return end
-	root:CreateCheckbox("Prevent use while buffed", function() return config.preventWhileBuffed end,
-		function() ns.SetFoodBuffPrevention(not config.preventWhileBuffed) end)
-	root:CreateTitle("Selected foods (highest priority first)")
-	for index, id in ipairs(config.selected) do
-		local item = inventory[id]
-		local name = item and item.name or C_Item.GetItemInfo(id)
-		if not public(name) or type(name) ~= "string" then name = "item:" .. id end
-		local row = root:CreateButton(index .. ". " .. name .. " x" .. (item and item.count or 0))
-		row:CreateButton("Move up", function() ns.MoveFoodBuff(id, -1) end)
-		row:CreateButton("Move down", function() ns.MoveFoodBuff(id, 1) end)
-		row:CreateButton("Remove", function() ns.SetFoodBuffSelected(id, false) end)
-	end
-	root:CreateTitle("Add from bags (supported buff foods)")
-	local ids = {}
-	for id in pairs(inventory) do ids[#ids + 1] = id end
-	table.sort(ids)
-	for _, id in ipairs(ids) do
-		local item = inventory[id]
-		local function selected()
-			for _, current in ipairs(config.selected) do if current == id then return true end end
-			return false
-		end
-		root:CreateCheckbox(item.name .. " x" .. item.count, selected,
-			function() ns.SetFoodBuffSelected(id, not selected()) end)
-	end
-	if #ids == 0 then root:CreateTitle("No supported buff foods in bags.") end
-	if InCombatLockdown() then root:CreateTitle("Inventory refresh pending until combat ends.") end
-	local state = ns.FoodBuffSnapshot()
-	if state.problem then root:CreateTitle(state.problem) end
-end
-
-function ns.ShowFoodBuffMenu(frame)
-	MenuUtil.CreateContextMenu(frame, menu)
+function ns.ShowFoodBuffMenu()
+	return ns.OpenSettingsTab("food")
 end
 
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",

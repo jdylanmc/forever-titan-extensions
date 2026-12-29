@@ -179,7 +179,7 @@ function Wow.new()
 	function methods:GetVerticalScrollRange()
 		return math.max(0, self.scrollChild:GetHeight() - self:GetHeight())
 	end
-	function methods:CreateFontString() return frame("FontString", nil, self) end
+	function methods:CreateFontString(name) return frame("FontString", name, self) end
 	function methods:CreateTexture(name, layer)
 		local texture = frame("Texture", name, self)
 		texture.layer = layer
@@ -263,6 +263,7 @@ function Wow.new()
 	function methods:SetAutoFocus(value) self.autoFocus = value end
 	function methods:SetMaxLetters(value) self.maxLetters = value end
 	function methods:SetupMenu(callback)
+		self.menuCallback = callback
 		self.menu = {}
 		local root = {}
 		function root:CreateTitle() end

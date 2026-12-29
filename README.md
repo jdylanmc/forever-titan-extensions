@@ -5,7 +5,7 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
 - **Best Food** and **Best Water**: strongest eligible carried restoration,
   conjured-first or restoration-first priority, counts, combined-item policy,
   additional restorative-food choices and independent optional **Smart Food Buffs**
-  submenus. Each chooses one carried buff consumable for Titan clicks only.
+  controls in their settings tabs. Each chooses one carried buff consumable for Titan clicks only.
 - **Best Bandage**: strongest supported usable unlocked carried bandage at your
   First Aid rank; independent enable switch, always-self or living-friendly-
   target-otherwise-self mode, native item tooltip and `xN (Y)` counts.
@@ -43,10 +43,15 @@ until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain
 per character. Raid Consumables opens the existing flat **My Raid Consumables**
 checklist; Raid Buffs contains inline enable, per-buff toggles, role profiles and
-exact-message inputs with per-buff save/default controls. Raid Buffs Titan
-right-click opens that tab directly, not a context menu or separate editor.
+exact-message inputs with per-buff save/default controls. Best Food, Best Water,
+Best Bandage, Spec Swapping and Raid Buffs right-click open their exact native
+settings tab directly, without a context menu. Food/water tabs contain independent
+Smart Food Buffs enable and chosen-consumable controls; Best Food also contains
+additional restorative-food checkboxes, including saved depleted choices.
+Bandage enable, target and icon controls stay in Best Bandage; General's shared
+food/water switches do not affect it.
 Click or drag a consumable helper from settings to a Blizzard action bar.
-Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
+Right-click Best Food or Best Water, then use its inline **Smart Food Buffs** controls. Choose one eligible
 carried consumable, then enable that entry's option (both default off).
 Water offers supported drinks/mana restoratives, including Sage's Tea; pure
 foods cannot serve as water. A missing chosen buff selects that consumable;
@@ -87,7 +92,7 @@ shared references and later edits do not sync backwards. Legacy data is retained
 The standalone Food Buffs broker, menu entry and secure overlay are removed.
 The old ordered selection and prevention settings remain saved, harmlessly.
 On first upgrade, the first compatible legacy choice seeds each Smart Food Buffs
-submenu without enabling it; existing new choices win. Food/water broker and
+settings choice without enabling it; existing new choices win. Food/water broker and
 frame identities, Titan placement and all macro actions remain unchanged.
 Accounts that already imported food/water in v0.1.0 get a separate one-time
 bandage import: missing bandage settings, ownership records and the Shared

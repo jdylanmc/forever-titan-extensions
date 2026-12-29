@@ -1,26 +1,16 @@
 local _, ns = ...
 
-function ns.ShowBrokerMenu(frame)
-	MenuUtil.CreateContextMenu(frame, function(_, root)
-		root:CreateTitle("Doctor's Titan Extensions")
-		root:CreateButton("All settings", function()
-			if ns.SettingsCategory then Settings.OpenToCategory(ns.SettingsCategory:GetID()) end
-		end)
-		root:CreateButton("Best Food — additional choices", function() ns.ShowFoodChoiceMenu(frame) end)
-		root:CreateButton("Best Water — Smart Food Buffs", function() ns.ShowWaterChoiceMenu(frame) end)
-		root:CreateButton("Best Bandage — target and settings", function() ns.ShowBandageMenu(frame) end)
-		root:CreateButton("Spec Swapping — optional gear", function() ns.ShowSpecGearMenu(frame) end)
-		root:CreateButton("Doctor's Raid Consumables", function() ns.ShowRaidConsumableMenu(frame) end)
-		root:CreateButton("Doctor's Raid Buffs", function() ns.ShowRaidBuffMenu(frame) end)
-	end)
+function ns.ShowBrokerMenu()
+	return ns.OpenSettingsTab("general")
 end
 
 function ns.CreateSettings(parent, prefix, section)
 	local panel = CreateFrame("Frame", nil, parent)
 	local items, controls = {}, {}
 	local config = ns.InitializeSmartConsumables()
-	local function label(text)
-		local object = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	local buffControls, extraFoods, extraStatus = {}
+	local function label(text, key)
+		local object = panel:CreateFontString(key and prefix .. key, "ARTWORK", "GameFontHighlight")
 		object:SetText(text)
 		object:SetJustifyH("LEFT")
 		object:SetNonSpaceWrap(true)
@@ -104,12 +94,37 @@ function ns.CreateSettings(parent, prefix, section)
 				label("Shared enable, buff-food inclusion and combined-item policy are in General.")
 				dropdown(kind .. "Priority", title .. " priority", priorities)
 				label("Smart Food Buffs — independent, off by default; Titan clicks only")
+				local buffKind = kind
+				check(kind .. "BuffEnabled", "Enable Smart Food Buffs for " .. title,
+					function() return ns.SmartFoodBuffEnabled(buffKind) end,
+					function(value) ns.SetSmartFoodBuffEnabled(buffKind, value) end)
+				label("Choose one carried, usable buff consumable. Depleted choices stay saved.\n"
+					.. "Matching buff active: use normal restoration. Unknown aura: never assume missing.\n"
+					.. "Does not change macros or the other entry's Smart Food Buffs option.")
+				local choice = CreateFrame("DropdownButton", prefix .. kind .. "BuffChoice", panel,
+					"WowStyle1DropdownTemplate")
+				choice:SetSize(340, 26)
+				items[#items + 1] = { object = choice }
+				choice:SetupMenu(function(_, root)
+					local state = ns.SmartFoodBuffSettingsSnapshot(buffKind, true)
+					for _, option in ipairs(state.choices) do
+						local id = option.id
+						root:CreateRadio(option.name .. " x" .. option.count,
+							function() return ns.SmartFoodBuffSettingsSnapshot(buffKind).selected == id end,
+							function() ns.SetSmartFoodBuffChoice(buffKind, id) end)
+					end
+					if #state.choices == 0 then root:CreateTitle("No eligible supported buff consumables in bags.") end
+					if state.problem then root:CreateTitle(state.problem) end
+				end)
+				local buffStatus = label("", kind .. "BuffStatus")
+				buffControls[kind] = { object = choice, status = buffStatus }
 				if kind == "food" then
-					button("FoodChoices", "Best Food — additional choices and Smart Food Buffs",
-						function(self) ns.ShowFoodChoiceMenu(self) end)
-				else
-					button("WaterChoices", "Best Water — Smart Food Buffs",
-						function(self) ns.ShowWaterChoiceMenu(self) end)
+					label("Additional restorative foods — saved choices and supported foods in bags.\n"
+						.. "Checked buff foods bypass General's Include buff foods. Uncheck to remove, even when absent.")
+					extraFoods = CreateFrame("Frame", prefix .. "ExtraFoods", panel)
+					extraFoods.rows = {}
+					items[#items + 1] = { object = extraFoods, extraFoods = true }
+					extraStatus = label("")
 				end
 			end
 			dropdown(kind .. "Icon", title .. " macro icon", icons)
@@ -222,6 +237,42 @@ function ns.CreateSettings(parent, prefix, section)
 			elseif control.get then control.object:SetChecked(control.get())
 			else control:SetChecked(config[key]) end
 		end
+		for kind, control in pairs(buffControls) do
+			local state = ns.SmartFoodBuffSettingsSnapshot(kind)
+			control.object:OverrideText(state.selected and (state.name .. " x" .. state.count) or "Choose a buff consumable")
+			local snapshot = ns.TitanFoodBuffSnapshot(kind, ns.SmartConsumableSnapshot(kind))
+			control.status:SetText(state.problem or (snapshot and snapshot.buffStatus)
+				or "Smart Food Buffs disabled. Choice remains saved; macros stay normal.")
+		end
+		if extraFoods then
+			local rows, problem = ns.ExtraFoodSettingsSnapshot()
+			for _, row in pairs(extraFoods.rows) do row.object:Hide() end
+			extraFoods.visibleRows = {}
+			for _, option in ipairs(rows) do
+				local id = option.id
+				local row = extraFoods.rows[id]
+				if not row then
+					local control = CreateFrame("CheckButton", prefix .. "ExtraFood" .. id, extraFoods, "UICheckButtonTemplate")
+					control:SetSize(26, 26)
+					local caption = control:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+					caption:SetPoint("TOPLEFT", control, "TOPRIGHT", 4, -4)
+					caption:SetJustifyH("LEFT")
+					caption:SetNonSpaceWrap(true)
+					control:SetScript("OnClick", function(checkbox)
+						ns.SetExtraFoodSelected(id, checkbox:GetChecked() == true)
+						panel:Refresh()
+						panel:Layout(panel:GetWidth())
+					end)
+					row = { object = control, caption = caption }
+					extraFoods.rows[id] = row
+				end
+				row.caption:SetText(option.name .. " x" .. option.count)
+				row.object:SetChecked(option.selected)
+				row.object:Show()
+				extraFoods.visibleRows[#extraFoods.visibleRows + 1] = row
+			end
+			extraStatus:SetText(problem or (#rows == 0 and "No supported restorative foods in bags or saved choices." or ""))
+		end
 		for _, message in ipairs(raidMessages) do
 			local saved = ns.RaidBuffMessage(message.key)
 			if message.saved == nil or message.object:GetText() == message.saved then message.object:SetText(saved) end
@@ -255,6 +306,16 @@ function ns.CreateSettings(parent, prefix, section)
 			elseif item.caption then
 				item.caption:SetWidth(math.max(1, width - 32))
 				height = math.max(height, item.caption:GetStringHeight() + 4)
+			elseif item.extraFoods then
+				object:SetWidth(width)
+				height = 0
+				for _, row in ipairs(object.visibleRows or {}) do
+					row.object:ClearAllPoints()
+					row.object:SetPoint("TOPLEFT", object, "TOPLEFT", 0, -height)
+					row.caption:SetWidth(math.max(1, width - 32))
+					height = height + math.max(26, row.caption:GetStringHeight() + 4) + 8
+				end
+				object:SetHeight(math.max(1, height))
 			else object:SetWidth(math.max(1, math.min(340, width))) end
 			y = y + height + 12
 		end
@@ -263,9 +324,11 @@ function ns.CreateSettings(parent, prefix, section)
 	local function refresh()
 		panel:Refresh()
 		if panel:GetWidth() > 0 then panel:Layout(panel:GetWidth()) end
+		if parent and parent.UpdateScrollChildRect then parent:UpdateScrollChildRect() end
 	end
 	ns.WatchSmartConsumables(refresh)
 	ns.WatchSpecGear(refresh)
+	if not section or section == "food" or section == "water" then ns.WatchFoodBuffs(refresh) end
 	if not section or section == "raidBuffs" then ns.WatchRaidBuffs(refresh) end
 	panel:SetScript("OnShow", refresh)
 	panel:Refresh()

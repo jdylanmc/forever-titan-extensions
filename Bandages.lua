@@ -83,18 +83,6 @@ function ns.BandageAction(id, target)
 	return "/use " .. conditions .. " item:" .. id
 end
 
-function ns.ShowBandageMenu(frame)
-	MenuUtil.CreateContextMenu(frame, function(_, root)
-		local config = ns.InitializeSmartConsumables()
-		root:CreateTitle("Best Bandage — outside combat only")
-		root:CreateCheckbox("Enable Best Bandage (independent of food/water)", function() return config.bandageEnabled end,
-			function() ns.SetSmartConsumableSetting("bandageEnabled", not config.bandageEnabled) end)
-		for _, option in ipairs({ { "SELF", "Always self" }, { "TARGET", "Living friendly target, otherwise self" } }) do
-			local value, label = option[1], option[2]
-			root:CreateRadio(label, function() return config.bandageTarget == value end,
-				function() ns.SetSmartConsumableSetting("bandageTarget", value) end)
-		end
-		root:CreateButton("Pick up Shared bandage macro", function() ns.PickupSmartConsumable("bandage") end)
-		root:CreateTitle("Cooldown / Recently Bandaged / range remain native checks; no automatic retry.")
-	end)
+function ns.ShowBandageMenu()
+	return ns.OpenSettingsTab("bandage")
 end

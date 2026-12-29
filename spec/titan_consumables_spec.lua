@@ -38,9 +38,7 @@ local function setup(withTitan, withLibrary, saved)
 		return copy
 	end
 	ns.WatchSmartConsumables = function(listener) listeners[#listeners + 1] = listener end
-	ns.ShowBandageMenu = function(frame) world.menuFrame, world.bandageMenu = frame, true end
-	ns.ShowWaterChoiceMenu = function(frame) world.menuFrame = frame end
-	ns.ShowFoodChoiceMenu = function(frame) world.menuFrame, world.foodChoiceMenu = frame, true end
+	ns.OpenSettingsTab = function(key) world.settingsTab = key; return true end
 	ns.AnnouncementConfig = { enabled = true, output = "AUTO" }
 	ns.AnnouncementNotice = function(message) world.messages[#world.messages + 1] = message end
 	env.C_Item.GetItemIconByID = function(id) return id + 100000 end
@@ -70,9 +68,7 @@ local function setup(withTitan, withLibrary, saved)
 	world:library(withLibrary ~= false)
 	local tick = world.tick
 	function world:tick(elapsed) tick(self, elapsed or 0.2) end
-	env.MenuUtil = { CreateContextMenu = function(frame, generator)
-		world.menuFrame, world.menuGenerator = frame, generator
-	end }
+	env.MenuUtil = { CreateContextMenu = function() error("Titan right-click must open settings, not a menu") end }
 	env.ShowMacroFrame = function() world.macroOpens = (world.macroOpens or 0) + 1 end
 	env.GameTooltip.SetItemByID = function(self, id) self.item = id end
 	env.GameTooltip.GetOwner = function(self) return self.owner end
@@ -131,7 +127,6 @@ local function setup(withTitan, withLibrary, saved)
 		assert.equals("[combat] hide; show", driver)
 		frame.driver = driver
 	end
-	ns.ShowBrokerMenu = function(frame) world.menuFrame = frame end
 	world:load("FoodBuffCatalog.lua")
 	world:load("FoodBuffs.lua")
 	world:load("TitanConsumables.lua")
@@ -266,7 +261,7 @@ describe("Titan Best Bandage", function()
 		assert.equals("/use [@player,nocombat] item:14530", button.attributes.macrotext1)
 		assert.equals("x4 (9)", world:object("bandage").text)
 		world:click("bandage", "RightButton")
-		assert.is_true(world.bandageMenu)
+		assert.equals("bandage", world.settingsTab)
 		assert.is_nil(world.usedMacro)
 		world:click("bandage")
 		assert.equals("/use [@player,nocombat] item:14530", world.usedMacro)
@@ -348,24 +343,6 @@ local function enableBuff(world, kind, id)
 	assert.is_true(world.namespace.SetSmartFoodBuffChoice(kind, id))
 	assert.is_true(world.namespace.SetSmartFoodBuffEnabled(kind, true))
 	world:titan(kind)
-end
-
-local function menuRoot()
-	local root = { rows = {} }
-	function root:CreateTitle(label) self.rows[#self.rows + 1] = { label = label } end
-	function root:CreateButton(label, action)
-		local row = menuRoot()
-		row.label, row.action = label, action
-		self.rows[#self.rows + 1] = row
-		return row
-	end
-	function root:CreateCheckbox(label, checked, action)
-		local row = { label = label, checked = checked, action = action }
-		self.rows[#self.rows + 1] = row
-		return row
-	end
-	root.CreateRadio = root.CreateCheckbox
-	return root
 end
 
 describe("Titan Smart Food Buffs", function()
@@ -574,25 +551,21 @@ describe("Titan Smart Food Buffs", function()
 		assert.matches("inventory unavailable", table.concat(world.env.GameTooltip.lines, "\n"))
 	end)
 
-	it("exposes bag-only eligible choices under both real right-click menus", function()
+	it("exposes bag-only eligible choices to settings and routes both secure right-clicks", function()
 		local world = smartWorld()
 		world.items[13935], world.counts[13935] = { name = "Unusable Salmon", unusable = true }, 1
 		world.bags[0][#world.bags[0] + 1] = 13935
 		world:titan("food"); world:titan("water")
 		for _, kind in ipairs({ "food", "water" }) do
 			world:click(kind, "RightButton")
-			local root = menuRoot()
-			world.menuGenerator(nil, root)
-			local submenu = root.rows[2]
-			assert.equals("Smart Food Buffs", submenu.label)
-			assert.is_false(submenu.rows[1].checked())
-			assert.equals(3, #submenu.rows)
-			local choice = submenu.rows[3]
-			assert.equals(kind == "food" and "Food 13932 x4" or "Food 249870 x3", choice.label)
-			choice.action()
-			assert.is_true(choice.checked())
-			submenu.rows[1].action()
-			assert.is_true(submenu.rows[1].checked())
+			assert.equals(kind, world.settingsTab)
+			local state = world.namespace.SmartFoodBuffSettingsSnapshot(kind, true)
+			assert.is_false(state.enabled)
+			assert.equals(1, #state.choices)
+			local choice = state.choices[1]
+			assert.equals(kind == "food" and 13932 or 249870, choice.id)
+			assert.is_true(world.namespace.SetSmartFoodBuffChoice(kind, choice.id))
+			assert.is_true(world.namespace.SetSmartFoodBuffEnabled(kind, true))
 			assert.is_nil(world.used, "Right-click never consumes")
 		end
 	end)
@@ -704,7 +677,7 @@ describe("independent Titan secure consumables", function()
 		world.namespace.SetExtraFoodSelected(13932, true)
 		assert.equals("x2 (2)", world:object("food").text)
 		world:click("food", "RightButton")
-		assert.equals(world:button("food"), world.menuFrame)
+		assert.equals("food", world.settingsTab)
 		assert.is_nil(world.used)
 		world:click("food")
 		assert.equals("item:13932", world.used)
@@ -860,11 +833,10 @@ describe("independent Titan secure consumables", function()
 			assert.is_false(world.env.GameTooltip.shown)
 			local errors = #world.errors
 			world:click(kind, "RightButton")
-			assert.equals(button, world.menuFrame)
-			local generator = world.menuGenerator
+			assert.equals(kind, world.settingsTab)
+			world.settingsTab = nil
 			object.OnClick(world.titanFrames[kind], "RightButton")
-			assert.equals(world.titanFrames[kind], world.menuFrame)
-			assert.equals(generator, world.menuGenerator)
+			assert.equals(kind, world.settingsTab)
 			assert.equals(errors, #world.errors)
 		end
 		assert.is_nil(world.used)
