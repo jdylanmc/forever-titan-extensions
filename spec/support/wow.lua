@@ -19,6 +19,28 @@ function Wow.new()
 		if parent then parent.children[#parent.children + 1] = object end
 		world.frames[#world.frames + 1] = object
 		if name then world.named[name] = object end
+		if template == "TabSystemTemplate" then
+			object.tabs = {}
+			function object:AddTab(text)
+				local id = #self.tabs + 1
+				local tab = frame("Button", nil, self)
+				tab:SetText(text)
+				function tab:UpdateTabWidth()
+					self:SetWidth(math.min(#self.text * 7 + 20, object.maxTabWidth or math.huge))
+				end
+				function tab:IsSelected() return object.selectedTabID == id end
+				tab:UpdateTabWidth()
+				tab:SetScript("OnClick", function() object:SetTab(id, true) end)
+				self.tabs[id] = tab
+				return id
+			end
+			function object:SetTabSelectedCallback(callback) self.tabSelectedCallback = callback end
+			function object:SetTab(id, userAction)
+				if not self.tabSelectedCallback(id, userAction) then self:SetTabVisuallySelected(id) end
+			end
+			function object:SetTabVisuallySelected(id) self.selectedTabID = id end
+			function object:MarkDirty() self.dirty = true end
+		end
 		if template == "UIPanelScrollFrameTemplate" then
 			object.scripts.OnScrollRangeChanged = function(self)
 				self.nativeRangeCalls = (self.nativeRangeCalls or 0) + 1

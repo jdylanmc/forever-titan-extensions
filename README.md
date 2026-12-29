@@ -32,8 +32,16 @@ only Titan gets secure native consume targets.
 
 ## Use
 
-Open `/dte` for account-wide food/water/bandage preferences, character gear mappings
-and the independent **Doctor's Raid Consumables** and **Doctor's Raid Buffs** sections.
+Open `/dte` or the native **Doctor's Titan Extensions** settings entry for
+**Best Water**, **Best Food**, **Best Bandage**, **Raid Consumables**, **Raid Buffs**
+and **Spec Swapping** tabs. **General** holds shared food/water enable, buff-food
+inclusion and combined-item preferences, plus macro/Titan guidance.
+Each tab scrolls independently. Reopening keeps the last tab and scroll position
+until reload; no tab selection is written to saved preferences.
+Food/water/bandage preferences remain account-wide; gear and raid settings remain
+per character. Raid Consumables opens the existing flat **My Raid Consumables**
+checklist; Raid Buffs opens its existing roles and exact per-buff message controls.
+Titan right-click menus are unchanged.
 Click or drag a consumable helper from settings to a Blizzard action bar.
 Right-click Best Food or Best Water → **Smart Food Buffs**. Choose one eligible
 carried consumable, then enable that entry's option (both default off).
