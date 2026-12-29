@@ -311,6 +311,7 @@ end
 function ns.ShowRaidConsumableMenu(frame)
 	local settings = ns.InitializeRaidConsumables()
 	MenuUtil.CreateContextMenu(frame, function(_, root)
+		root:SetScrollMode(math.min(400, UIParent:GetHeight() * 0.6))
 		root:CreateTitle("My Raid Consumables")
 		if not settings then return end
 		root:CreateCheckbox("Enable (this character)", function() return settings.enabled end,

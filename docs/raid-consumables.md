@@ -10,6 +10,8 @@ in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
 - Open **My Raid Consumables** and check each item you want to track. One flat
   checklist controls both inventory and automatic buff goals; uncheck any item
   to remove it from both. The independent character enable switch is unchanged.
+  Blizzard's native scroll menu keeps every item in that list, bounded to
+  400 UI units or 60% of the screen's UI height, whichever is smaller.
 - Checked persistent buffs form at most three compatible slots: alchemy, food
   and alcohol. **Any checked alternative** satisfies its slot. Multiple flasks
   or a flask and an elixir never demand simultaneous incompatible effects or
@@ -105,6 +107,11 @@ Blizzard UI mirror `Gethe/wow-ui-source` Forever revision
   can return **nothing** for restricted auras. A nil aura alone is insufficient:
   the secrecy query must explicitly return false first. Missing secrecy API
   means unknown and disables action.
+- [Menu implementation](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_Menu/Menu.lua)
+  and [menu guide](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_Menu/11_0_0_MenuImplementationGuide.lua):
+  root `SetScrollMode(maxScrollExtent)` accepts a numeric height. When children
+  exceed that height, the native menu places all entries in its scroll data
+  provider and provides a scrollbar. Context-menu roots clamp to the screen.
 - [Secure templates](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_FrameXML/SecureTemplates.lua)
   and [template XML](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_FrameXML/SecureTemplates.xml):
   native item action parses bag/slot via `SecureCmdItemParse` and dispatches

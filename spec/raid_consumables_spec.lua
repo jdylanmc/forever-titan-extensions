@@ -232,8 +232,9 @@ describe("Raid Consumables goals and character cache", function()
 	it("builds one flat checklist and its actual callbacks toggle goals and counts off and on", function()
 		local world, ns = setup()
 		world:add(13512, 2); world:add(13444, 3)
-		local rows, titles = {}, {}
+		local rows, titles, scrollExtent = {}, {}
 		local root = {
+			SetScrollMode = function(_, extent) scrollExtent = extent end,
 			CreateTitle = function(_, title) titles[#titles + 1] = title end,
 			CreateCheckbox = function(_, name, checked, toggle)
 				assert.is_nil(rows[name])
@@ -244,6 +245,7 @@ describe("Raid Consumables goals and character cache", function()
 		}
 		world.env.MenuUtil = { CreateContextMenu = function(_, build) build(nil, root) end }
 		ns.ShowRaidConsumableMenu({})
+		assert.equals(400, scrollExtent)
 		assert.equals("My Raid Consumables", titles[1])
 		local count = 0
 		for id in pairs(ns.RAID_CONSUMABLES) do
@@ -269,6 +271,36 @@ describe("Raid Consumables goals and character cache", function()
 		world.combat = true
 		flask.toggle()
 		assert.is_true(flask.checked())
+	end)
+
+	it("keeps the complete flat checklist in a screen-bounded native scroll menu on small screens", function()
+		local world, ns = setup()
+		world.env.UIParent:SetHeight(300)
+		local rows, extent = {}
+		world.env.MenuUtil = { CreateContextMenu = function(_, build)
+			build(nil, {
+				SetScrollMode = function(_, value) extent = value end,
+				CreateTitle = function() end,
+				CreateCheckbox = function(_, name, checked, toggle)
+					rows[#rows + 1] = { name = name, checked = checked, toggle = toggle }
+				end,
+				CreateButton = function() error("No category submenus") end,
+				CreateRadio = function() error("No separate goal controls") end,
+			})
+		end }
+		ns.ShowRaidConsumableMenu({})
+		assert.equals(180, extent)
+		local ids = {}
+		for id in pairs(ns.RAID_CONSUMABLES) do ids[#ids + 1] = id end
+		table.sort(ids)
+		assert.equals(#ids + 1, #rows)
+		assert.equals("Item " .. ids[1], rows[2].name)
+		assert.equals("Item " .. ids[#ids], rows[#rows].name)
+		for _, row in ipairs({ rows[2], rows[#rows] }) do
+			assert.is_false(row.checked())
+			row.toggle(); assert.is_true(row.checked())
+			row.toggle(); assert.is_false(row.checked())
+		end
 	end)
 
 	it("persists across reload, never queries closed bank and never turns cache into carried items", function()
@@ -408,6 +440,7 @@ describe("Raid Consumables secure click contract model (not native execution)", 
 		local toggle
 		world.env.MenuUtil = { CreateContextMenu = function(_, build)
 			build(nil, {
+				SetScrollMode = function() end,
 				CreateTitle = function() end,
 				CreateCheckbox = function(_, name, _, callback)
 					if name == "Item 13512" then toggle = callback end
