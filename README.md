@@ -12,8 +12,10 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
 - **Spec Swapping**: toggle Primary/Secondary, then optionally equip the
   destination's native equipment set after confirmed activation. Mappings are
   per character. Manual talent changes never equip gear.
-- **Doctor's Raid Consumables**: one **My Raid Consumables** checklist with automatic
-  compatible character-specific buff goals, grouped
+- **Doctor's Raid Consumables**: an inline curated **My Raid Consumables** checklist
+  in its dedicated settings tab, retained supported bag discoveries, and confirmed
+  core-only class/spec preset replacements for all nine classes. Separate flask
+  and safe elixir goals, grouped
   bag and cached character-bank counts, and one missing-goal item per Titan
   click. Every flask requires its own secure confirmation-button click.
   Unknown auras fail closed; potions, runes, utility and unverified weapon
@@ -41,10 +43,13 @@ inclusion and combined-item preferences, plus macro/Titan guidance.
 Each tab scrolls independently. Reopening keeps the last tab and scroll position
 until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain
-per character. Raid Consumables opens the existing flat **My Raid Consumables**
-checklist; Raid Buffs contains inline enable, per-buff toggles, role profiles and
+per character. Raid Consumables contains its flat **My Raid Consumables**
+checklist, class/spec selectors and replacement preview directly in the tab.
+Preset apply replaces checked items only after confirmation, keeps optional and
+situational choices unchecked and does not enable the plugin.
+Raid Buffs contains inline enable, per-buff toggles, role profiles and
 exact-message inputs with per-buff save/default controls. Best Food, Best Water,
-Best Bandage, Spec Swapping and Raid Buffs right-click open their exact native
+Best Bandage, Spec Swapping, Raid Consumables and Raid Buffs right-click open their exact native
 settings tab directly, without a context menu. Food/water tabs contain independent
 Smart Food Buffs enable and chosen-consumable controls; Best Food also contains
 additional restorative-food checkboxes, including saved depleted choices.

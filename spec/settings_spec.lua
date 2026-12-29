@@ -42,7 +42,7 @@ describe("Doctor's tabbed settings", function()
 			{ "Best Water", "waterEnabled" },
 			{ "Best Food", "foodEnabled" },
 			{ "Best Bandage", "bandageEnabled" },
-			{ "Raid Consumables", "RaidConsumables" },
+			{ "Raid Consumables", "RaidConsumablesEnabled" },
 			{ "Raid Buffs", "RaidBuffs" },
 			{ "Spec Swapping", "Gear1" },
 		}) do
@@ -56,7 +56,7 @@ describe("Doctor's tabbed settings", function()
 				visible(world, name)
 			end
 			for _, name in ipairs({ "waterEnabled", "foodEnabled", "bandageEnabled",
-				"RaidConsumables", "RaidBuffs", "Gear1" }) do
+				"RaidConsumablesEnabled", "RaidBuffs", "Gear1" }) do
 				if name ~= entry[2] then
 					assert.is_false(world.named["DoctorsTitanExtensions" .. name]:IsVisible(), name)
 				end
@@ -72,7 +72,7 @@ describe("Doctor's tabbed settings", function()
 			assert.are_not.equals(world.named.DoctorsTitanExtensionswaterEnabled.parent,
 				world.named.DoctorsTitanExtensionsfoodEnabled.parent)
 			assert.are_not.equals(world.named.DoctorsTitanExtensionsRaidBuffs.parent,
-				world.named.DoctorsTitanExtensionsRaidConsumables.parent)
+				world.named.DoctorsTitanExtensionsRaidConsumablesEnabled.parent)
 		end
 	end)
 
@@ -123,23 +123,54 @@ describe("Doctor's tabbed settings", function()
 		assert.equals(not before.enabled, config.enabled)
 	end)
 
-	it("keeps the parent-owned Raid Consumables launcher and all content scrollable", function()
+	it("has an inline native-scroll checklist and class / spec controls, without a consumables menu", function()
 		local world, ns, rows = setup()
-		local called = {}
-		for _, name in ipairs({ "ShowRaidConsumableMenu" }) do
-			ns[name] = function(frame) called[#called + 1] = { name, frame.name } end
-		end
-		for _, entry in ipairs({
-			{ "Raid Consumables", "RaidConsumables", "ShowRaidConsumableMenu" },
-		}) do
-			select(rows, entry[1])
-			local control = world.named["DoctorsTitanExtensions" .. entry[2]]
-			control:Click()
-			assert.same({ entry[3], control.name }, called[#called])
-			local scroll = control.parent.parent
-			assert.equals(scroll.nativeScripts.OnMouseWheel, scroll.scripts.OnMouseWheel)
-			assert.equals(scroll.nativeScripts.OnVerticalScroll, scroll.scripts.OnVerticalScroll)
-		end
+		select(rows, "Raid Consumables")
+		local enabled = world.named.DoctorsTitanExtensionsRaidConsumablesEnabled
+		local flask = world.named.DoctorsTitanExtensionsRaidConsumable13512
+		local unknown = world.named.DoctorsTitanExtensionsRaidConsumable249876
+		assert.is_true(flask:IsVisible()); assert.is_true(unknown:IsVisible())
+		assert.is_nil(world.named.DoctorsTitanExtensionsRaidConsumable787)
+		assert.is_nil(world.named.DoctorsTitanExtensionsRaidConsumables)
+		assert.is_truthy(unknown.children[1].text:find("inventory only", 1, true))
+		enabled:Click(); flask:Click()
+		assert.is_true(ns.RaidConsumableSnapshot().tracked[13512])
+		flask:Click()
+		assert.is_nil(ns.RaidConsumableSnapshot().tracked[13512])
+		ns.SetRaidConsumableTracked(787, true)
+		local discovered = world.named.DoctorsTitanExtensionsRaidConsumable787
+		assert.is_true(discovered:IsVisible()); assert.is_true(discovered:GetChecked())
+		discovered:Click()
+		assert.is_false(discovered:GetChecked())
+		assert.is_true(ns.InitializeRaidConsumables().discovered[787])
+		local class = world.named.DoctorsTitanExtensionsRaidConsumablesClass
+		local spec = world.named.DoctorsTitanExtensionsRaidConsumablesSpec
+		local classOptions, specOptions = {}, {}
+		class.menuGenerator(nil, { CreateRadio = function(_, name, _, choose) classOptions[name] = choose end })
+		classOptions.Warrior()
+		spec.menuGenerator(nil, { CreateRadio = function(_, name, _, choose) specOptions[name] = choose end })
+		specOptions.Protection()
+		world.named.DoctorsTitanExtensionsRaidConsumablesApply:Click()
+		assert.is_true(world.named.DoctorsRaidConsumablesPresetConfirmation:IsVisible())
+		world.named.DoctorsRaidConsumablesPreset2:Click()
+		assert.is_nil(ns.RaidConsumableSnapshot().tracked[250329])
+		world.named.DoctorsTitanExtensionsRaidConsumablesApply:Click()
+		world.named.DoctorsRaidConsumablesPreset1:Click()
+		assert.is_true(world.named.DoctorsTitanExtensionsRaidConsumable250329:GetChecked())
+		local scroll = enabled.parent.parent
+		assert.equals(scroll.nativeScripts.OnMouseWheel, scroll.scripts.OnMouseWheel)
+		world.settings.panel:SetSize(420, 240)
+		assert.is_true(scroll:GetVerticalScrollRange() > 0)
+		scroll:Fire("OnMouseWheel", -1)
+		assert.is_true(scroll:GetVerticalScroll() > 0)
+		select(rows, "Best Food")
+		ns.ShowRaidConsumableMenu()
+		assert.equals("raidConsumables", world.settings.panel.selectedTab)
+		assert.is_true(flask:IsVisible())
+	end)
+
+	it("keeps shared guidance scrollable and native tabs within the canvas", function()
+		local world, _, rows = setup()
 		world.settings.panel:SetSize(420, 240)
 		select(rows, "General")
 		local scroll = world.named.DoctorsTitanExtensionsenabled.parent.parent

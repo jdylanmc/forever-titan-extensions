@@ -16,6 +16,7 @@ SmartConsumables.lua
 FoodBuffCatalog.lua
 FoodBuffs.lua
 RaidConsumableCatalog.lua
+RaidConsumablePresets.lua
 RaidConsumables.lua
 RaidBuffCatalog.lua
 RaidBuffs.lua

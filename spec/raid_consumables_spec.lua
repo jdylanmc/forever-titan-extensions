@@ -36,6 +36,7 @@ local function setup(saved, broker)
 	end
 	function world:refresh() ns.RefreshRaidConsumables(); return ns.RaidConsumableSnapshot() end
 	function world:goal(key, id)
+		if key == "alchemy" then key = "flask" end
 		assert.equals(key, ns.RAID_CONSUMABLES[id].goal)
 		assert.is_true(ns.SetRaidConsumableTracked(id, true))
 		assert.is_true(ns.SetRaidConsumableEnabled(true))
@@ -43,6 +44,7 @@ local function setup(saved, broker)
 	end
 	world:load("FoodBuffCatalog.lua")
 	world:load("RaidConsumableCatalog.lua")
+	world:load("RaidConsumablePresets.lua")
 	world:load("RaidConsumables.lua")
 	ns.InitializeRaidConsumables()
 	if not broker then return world, ns end
@@ -110,7 +112,7 @@ end
 describe("Raid Consumables goals and character cache", function()
 	it("keeps out-of-stock and bank-only goals in the denominator, with real 0 and 100", function()
 		local world, ns = setup()
-		world:goal("alchemy", 13512)
+		world:goal("flask", 13512)
 		world:goal("food", 13932)
 		local state = world:refresh()
 		assert.equals(2, state.total); assert.equals(0, state.percent)
@@ -148,19 +150,19 @@ describe("Raid Consumables goals and character cache", function()
 		assert.equals(1, state.active); assert.equals(100, state.percent); assert.is_nil(state.action)
 	end)
 
-	it("keeps incompatible checked alchemy alternatives in one slot and permits unchecking any item", function()
+	it("separates flask and elixir goals and permits unchecking any item", function()
 		local world, ns = setup()
-		world:goal("alchemy", 13512)
+		world:goal("flask", 13512)
 		world:goal("food", 13932)
-		world:goal("alchemy", 13452)
+		world:goal("elixir:17538", 13452)
 		local config = ns.InitializeRaidConsumables()
 		assert.is_nil(config.goals)
 		assert.is_true(config.tracked[13512])
-		assert.equals(2, world:refresh().total)
+		assert.equals(3, world:refresh().total)
 		world.auras[17628] = { spellId = 17628, expirationTime = 0 }
 		world:add(13452, 2)
 		local state = world:refresh()
-		assert.equals(50, state.percent); assert.is_nil(state.action)
+		assert.equals(33, state.percent); assert.equals(13452, state.action.id)
 		assert.is_true(ns.SetRaidConsumableTracked(13452, false))
 		assert.is_true(ns.SetRaidConsumableTracked(13512, false))
 		state = world:refresh()
@@ -171,10 +173,10 @@ describe("Raid Consumables goals and character cache", function()
 	it("uses deterministic checked alternatives without requiring incompatible effects or hidden items", function()
 		local world, ns = setup()
 		world:add(13512, 2); world:add(13452, 3); world:add(13510, 4)
-		world:goal("alchemy", 13512); world:goal("alchemy", 13452)
+		world:goal("flask", 13512); world:goal("elixir:17538", 13452)
 		local state = world:refresh()
-		assert.equals(1, state.total); assert.equals(13452, state.action.id)
-		assert.equals(0, state.percent); assert.is_nil(state.bags[13510])
+		assert.equals(2, state.total); assert.equals(13452, state.action.id)
+		assert.equals(0, state.percent); assert.equals(4, state.bags[13510])
 		ns.SetRaidConsumableTracked(13452, false)
 		assert.equals(13512, world:refresh().action.id)
 		world.auras[17538] = { spellId = 17538, expirationTime = 0 }
@@ -216,9 +218,9 @@ describe("Raid Consumables goals and character cache", function()
 			cache = { bank = { [13512] = 7 }, bankAt = 123 } } }
 		local world, ns = setup(saved)
 		local config = ns.InitializeRaidConsumables()
-		for _, id in ipairs({ 787, 13444, 13512, 13932 }) do assert.is_true(config.tracked[id]) end
-		for _, id in ipairs({ 13511, 999999, 12404 }) do assert.is_nil(config.tracked[id]) end
-		assert.is_nil(config.goals); assert.equals(1, config.checklistVersion)
+		for _, id in ipairs({ 787, 13444, 13512, 13932, 999999 }) do assert.is_true(config.tracked[id]) end
+		for _, id in ipairs({ 13511, 12404 }) do assert.is_nil(config.tracked[id]) end
+		assert.is_nil(config.goals); assert.equals(2, config.checklistVersion)
 		assert.equals(2, world:refresh().total)
 		assert.is_true(ns.SetRaidConsumableTracked(13512, false))
 		-- Stale legacy data must not override the versioned checklist.
@@ -229,78 +231,208 @@ describe("Raid Consumables goals and character cache", function()
 		assert.equals(7, nextNS.InitializeRaidConsumables().cache.bank[13512])
 	end)
 
-	it("builds one flat checklist and its actual callbacks toggle goals and counts off and on", function()
+	it("shows only curated choices initially and retains supported bag discoveries, even unchecked across reload", function()
 		local world, ns = setup()
-		world:add(13512, 2); world:add(13444, 3)
-		local rows, titles, scrollExtent = {}, {}
-		local root = {
-			SetScrollMode = function(_, extent) scrollExtent = extent end,
-			CreateTitle = function(_, title) titles[#titles + 1] = title end,
-			CreateCheckbox = function(_, name, checked, toggle)
-				assert.is_nil(rows[name])
-				rows[name] = { checked = checked, toggle = toggle }
-			end,
-			CreateButton = function() error("No category submenus") end,
-			CreateRadio = function() error("No separate goal controls") end,
-		}
-		world.env.MenuUtil = { CreateContextMenu = function(_, build) build(nil, root) end }
-		ns.ShowRaidConsumableMenu({})
-		assert.equals(400, scrollExtent)
-		assert.equals("My Raid Consumables", titles[1])
-		local count = 0
-		for id in pairs(ns.RAID_CONSUMABLES) do
-			count = count + 1
-			assert.is_false(rows["Item " .. id].checked())
-		end
-		local actual = 0
-		for _ in pairs(rows) do actual = actual + 1 end
-		assert.equals(count + 1, actual)
-		rows["Enable (this character)"].toggle()
-		local flask, potion = rows["Item 13512"], rows["Item 13444"]
-		flask.toggle(); potion.toggle()
-		assert.is_true(flask.checked()); assert.is_true(potion.checked())
-		local state = world:refresh()
-		assert.equals(1, state.total); assert.equals(0, state.percent)
-		assert.equals(13512, state.action.id); assert.equals(3, state.bags[13444])
-		flask.toggle()
-		state = world:refresh()
-		assert.is_false(flask.checked()); assert.equals(0, state.total)
-		assert.is_nil(state.action); assert.is_nil(state.percent); assert.is_nil(state.tracked[13512])
-		flask.toggle()
-		assert.equals(13512, world:refresh().action.id)
-		world.combat = true
-		flask.toggle()
-		assert.is_true(flask.checked())
+		local visible = {}
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do visible[id] = true end
+		assert.is_true(visible[250071]); assert.is_true(visible[20750])
+		assert.is_nil(visible[787]); assert.is_nil(visible[17020])
+		assert.is_nil(ns.RAID_CONSUMABLES[223913]); assert.is_nil(ns.RAID_CONSUMABLES[223912])
+		world:add(787, 3); world:add(999123, 5)
+		world:refresh()
+		assert.is_true(ns.InitializeRaidConsumables().discovered[787])
+		assert.is_nil(ns.InitializeRaidConsumables().discovered[999123])
+		ns.SetRaidConsumableTracked(787, true)
+		assert.equals(3, ns.RaidConsumableSnapshot().bags[787])
+		ns.SetRaidConsumableTracked(787, false)
+		local saved = world.env.DoctorsTitanExtensionsCharacterDB
+		local reload, nextNS = setup(saved)
+		assert.is_true(nextNS.InitializeRaidConsumables().discovered[787])
+		assert.is_nil(nextNS.InitializeRaidConsumables().tracked[787])
+		assert.equals(0, reload:refresh().bags[787])
+		local found
+		for _, id in ipairs(nextNS.RaidConsumableVisibleIDs()) do if id == 787 then found = true end end
+		assert.is_true(found)
+		local _, other = setup()
+		assert.is_nil(other.InitializeRaidConsumables().discovered[787])
 	end)
 
-	it("keeps the complete flat checklist in a screen-bounded native scroll menu on small screens", function()
+	it("does not persist partial discoveries or overwrite quantities on incomplete scans", function()
 		local world, ns = setup()
-		world.env.UIParent:SetHeight(300)
-		local rows, extent = {}
-		world.env.MenuUtil = { CreateContextMenu = function(_, build)
-			build(nil, {
-				SetScrollMode = function(_, value) extent = value end,
-				CreateTitle = function() end,
-				CreateCheckbox = function(_, name, checked, toggle)
-					rows[#rows + 1] = { name = name, checked = checked, toggle = toggle }
-				end,
-				CreateButton = function() error("No category submenus") end,
-				CreateRadio = function() error("No separate goal controls") end,
-			})
-		end }
-		ns.ShowRaidConsumableMenu({})
-		assert.equals(180, extent)
-		local ids = {}
-		for id in pairs(ns.RAID_CONSUMABLES) do ids[#ids + 1] = id end
-		table.sort(ids)
-		assert.equals(#ids + 1, #rows)
-		assert.equals("Item " .. ids[1], rows[2].name)
-		assert.equals("Item " .. ids[#ids], rows[#rows].name)
-		for _, row in ipairs({ rows[2], rows[#rows] }) do
-			assert.is_false(row.checked())
-			row.toggle(); assert.is_true(row.checked())
-			row.toggle(); assert.is_false(row.checked())
+		world:add(787, 3); world:add(13512, 2)
+		world.items[13512].count = nil
+		world:refresh()
+		assert.is_nil(ns.InitializeRaidConsumables().discovered[787])
+		world.items[13512].count = 2
+		world:refresh()
+		assert.equals(3, ns.RaidConsumableSnapshot().bags[787])
+		world.items[787].count = nil
+		world:refresh()
+		assert.equals(3, ns.RaidConsumableSnapshot().bags[787])
+	end)
+
+	it("retains old cached choices and unsupported selected legacy items without inferring effects", function()
+		local world, ns = setup({ raidConsumables = { checklistVersion = 1,
+			tracked = { [999123] = true, [13932] = true },
+			cache = { bags = { [787] = 3 }, bank = { [999123] = 7 } } } })
+		local state = world:refresh()
+		assert.is_true(state.discovered[787])
+		assert.is_true(state.tracked[13932]); assert.is_true(state.tracked[999123])
+		assert.equals(7, state.bank[999123])
+		assert.is_truthy(state.inventoryOnly[999123]); assert.equals(1, state.total)
+		assert.is_true(ns.SetRaidConsumableTracked(999123, false))
+		assert.is_nil(ns.RaidConsumableSnapshot().tracked[999123])
+	end)
+
+	it("shares verified new-food grant chains and leaves class-buff-overlapping elixirs inventory only", function()
+		local world, ns = setup()
+		for _, id in ipairs({ 250068, 250081, 250066, 250067, 250337, 250338, 250328 }) do
+			ns.SetRaidConsumableTracked(id, true)
 		end
+		local state = world:refresh()
+		assert.equals(1, state.total)
+		for _, id in ipairs({ 250337, 250338, 250328 }) do assert.is_truthy(state.inventoryOnly[id]) end
+		world.auras[1248406] = { spellId = 1248406, expirationTime = 0 }
+		assert.equals(100, world:refresh().percent)
+		ns.SetRaidConsumableTracked(250068, false); ns.SetRaidConsumableTracked(250081, false)
+		world.auras[1248421] = { spellId = 1248421, expirationTime = 0 }
+		assert.equals(100, world:refresh().percent)
+	end)
+
+	it("confirms replacement only, preserves quantities and enable flag, cancels and remains editable", function()
+		local world, ns = setup({ raidConsumables = { enabled = false, checklistVersion = 1,
+			tracked = { [787] = true }, cache = { bank = { [787] = 9 }, bankAt = 123 } } })
+		world:add(787, 3)
+		world:refresh()
+		local key = "WARRIOR:Fury"
+		assert.is_true(ns.RequestRaidConsumablePreset(key))
+		assert.is_true(ns.InitializeRaidConsumables().tracked[787])
+		assert.is_false(ns.ConfirmRaidConsumablePreset(false))
+		assert.is_true(ns.InitializeRaidConsumables().tracked[787])
+		ns.RequestRaidConsumablePreset(key)
+		world.named.DoctorsRaidConsumablesPreset1:Click()
+		local state = ns.RaidConsumableSnapshot()
+		assert.is_false(state.enabled); assert.is_nil(state.tracked[787])
+		for _, id in ipairs({ 250351, 250071, 21151 }) do assert.is_true(state.tracked[id]) end
+		assert.is_nil(state.tracked[13452]); assert.is_nil(state.tracked[274275])
+		assert.equals(3, state.bags[787]); assert.equals(9, state.bank[787])
+		assert.is_true(state.discovered[787])
+		assert.is_false(world.named.DoctorsRaidConsumablesPresetConfirmation:IsVisible())
+		ns.SetRaidConsumableTracked(250351, false)
+		assert.is_nil(ns.RaidConsumableSnapshot().tracked[250351])
+		local _, nextNS = setup(world.env.DoctorsTitanExtensionsCharacterDB)
+		assert.is_nil(nextNS.InitializeRaidConsumables().tracked[250351])
+		assert.equals(key, nextNS.InitializeRaidConsumables().preset)
+	end)
+
+	it("invalidates preset confirmation on edits and combat, without touching selections", function()
+		local world, ns = setup()
+		assert.is_false(ns.RequestRaidConsumablePreset("BAD"))
+		ns.RequestRaidConsumablePreset("WARRIOR:Fury")
+		ns.SetRaidConsumableTracked(13444, true)
+		assert.is_false(ns.ConfirmRaidConsumablePreset(true))
+		assert.is_true(ns.InitializeRaidConsumables().tracked[13444])
+		ns.RequestRaidConsumablePreset("WARRIOR:Protection")
+		world.combat = true
+		world:event("PLAYER_REGEN_DISABLED")
+		assert.is_false(ns.ConfirmRaidConsumablePreset(true))
+		assert.is_false(ns.RequestRaidConsumablePreset("WARRIOR:Fury"))
+		assert.is_true(ns.InitializeRaidConsumables().tracked[13444])
+	end)
+
+	it("has conservative core-only recommendations for all nine classes and distinct spec / school variants", function()
+		local _, ns = setup()
+		local classes, cores = {}, {}
+		for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
+			classes[preset.class] = true
+			assert.is_true(ns.RequestRaidConsumablePreset(preset.key))
+			assert.is_true(ns.ConfirmRaidConsumablePreset(true))
+			local state = ns.RaidConsumableSnapshot()
+			local expected = {}
+			for _, id in ipairs(preset.core) do expected[id] = true end
+			assert.same(expected, state.tracked)
+			assert.same({}, state.inventoryOnly)
+			assert.is_nil(state.action)
+			cores[preset.key] = expected
+		end
+		local count = 0
+		for _ in pairs(classes) do count = count + 1 end
+		assert.equals(9, count)
+		assert.is_true(cores["WARRIOR:Fury"][250351])
+		assert.is_true(cores["WARRIOR:Protection"][250329])
+		assert.is_nil(cores["WARRIOR:Protection"][250351])
+		assert.is_true(cores["WARLOCK:Destruction (Shadow)"][9264])
+		assert.is_nil(cores["WARLOCK:Destruction (Fire)"][9264])
+		assert.is_nil(cores["WARLOCK:Demonology"][9264])
+		local mage = {}
+		for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
+			if preset.class == "MAGE" then mage[preset.spec] = preset.optional end
+		end
+		local function has(list, id)
+			for _, value in ipairs(list) do if value == id then return true end end
+			return false
+		end
+		assert.is_true(has(mage.Fire, 6373)); assert.is_false(has(mage.Fire, 21546))
+		assert.is_true(has(mage.Frost, 17708)); assert.is_false(has(mage.Arcane, 6373))
+	end)
+
+	it("counts separate flask and safe elixir goals but pauses overlapping and unverified combinations", function()
+		local world, ns = setup()
+		for _, id in ipairs({ 13510, 250335, 13445, 250068 }) do ns.SetRaidConsumableTracked(id, true) end
+		ns.SetRaidConsumableEnabled(true)
+		world:add(250335, 2)
+		assert.equals(4, world:refresh().total)
+		assert.equals(250335, ns.RaidConsumableSnapshot().action.id)
+		world.auras[17626] = { spellId = 17626, expirationTime = 0 }
+		assert.equals(25, world:refresh().percent)
+		ns.SetRaidConsumableTracked(250329, true)
+		local state = world:refresh()
+		assert.equals(2, state.total)
+		for _, id in ipairs({ 250329, 250335, 13445 }) do assert.is_truthy(state.inventoryOnly[id]) end
+		assert.is_nil(state.action)
+		ns.SetRaidConsumableTracked(250351, true)
+		ns.SetRaidConsumableTracked(13452, true)
+		state = world:refresh()
+		assert.equals(2, state.total)
+		assert.is_truthy(state.inventoryOnly[250351]); assert.is_truthy(state.inventoryOnly[13452])
+		ns.SetRaidConsumableTracked(13452, false)
+		ns.SetRaidConsumableTracked(12451, true)
+		assert.is_truthy(world:refresh().inventoryOnly[250351])
+		ns.SetRaidConsumableTracked(249876, true)
+		ns.SetRaidConsumableTracked(12217, true)
+		ns.SetRaidConsumableTracked(20749, true)
+		state = world:refresh()
+		for _, id in ipairs({ 249876, 12217, 20749 }) do assert.is_truthy(state.inventoryOnly[id]) end
+		assert.equals(2, state.total); assert.is_nil(state.action)
+	end)
+
+	it("uses exact Natural Swiftness spell ID despite the misleading aura name", function()
+		local world, ns = setup()
+		ns.SetRaidConsumableTracked(274276, true)
+		world.auras[1293740] = { spellId = 1293740, name = "Flask of Natural Swiftness", expirationTime = 0 }
+		assert.equals(0, world:refresh().percent)
+		world.auras[1293743] = { spellId = 1293743, name = "Flask of Natural Accuracy", expirationTime = 0 }
+		assert.equals(100, world:refresh().percent)
+	end)
+
+	it("counts verified account-bound equivalents as one aura goal with distinct item quantities", function()
+		local world, ns = setup()
+		world:add(13928, 2); world:add(287974, 3); world:add(287980, 5)
+		for _, id in ipairs({ 13928, 287974, 287980 }) do ns.SetRaidConsumableTracked(id, true) end
+		local state = world:refresh()
+		assert.equals(1, state.total); assert.equals(2, state.bags[13928]); assert.equals(3, state.bags[287974])
+		assert.equals(5, state.bags[287980]); assert.is_truthy(state.inventoryOnly[287980])
+		world.auras[1249523] = { spellId = 1249523, expirationTime = 0 }
+		assert.equals(100, world:refresh().percent)
+	end)
+
+	it("routes existing right-click entry points straight to the dedicated tab without a menu", function()
+		local world, ns = setup()
+		local selected
+		ns.OpenSettingsTab = function(key) selected = key end
+		world.env.MenuUtil = { CreateContextMenu = function() error("No consumables menu") end }
+		ns.ShowRaidConsumableMenu({})
+		assert.equals("raidConsumables", selected)
 	end)
 
 	it("persists across reload, never queries closed bank and never turns cache into carried items", function()
@@ -437,18 +569,8 @@ describe("Raid Consumables secure click contract model (not native execution)", 
 	it("invalidates flask confirmation after checklist off/on even when the same item is selected again", function()
 		local world, ns = setup(nil, true)
 		world:add(13512, 2); world:goal("alchemy", 13512); world:refresh(); world:click()
-		local toggle
-		world.env.MenuUtil = { CreateContextMenu = function(_, build)
-			build(nil, {
-				SetScrollMode = function() end,
-				CreateTitle = function() end,
-				CreateCheckbox = function(_, name, _, callback)
-					if name == "Item 13512" then toggle = callback end
-				end,
-			})
-		end }
-		ns.ShowRaidConsumableMenu(world.titan)
-		toggle(); toggle()
+		ns.SetRaidConsumableTracked(13512, false)
+		ns.SetRaidConsumableTracked(13512, true)
 		world:click("DoctorsRaidConsumablesConfirm")
 		assert.is_nil(world.uses)
 		assert.is_nil(world.named.DoctorsRaidConsumablesConfirm.attributes.type1)

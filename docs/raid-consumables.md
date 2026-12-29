@@ -1,42 +1,107 @@
 # Doctor's Raid Consumables
 
 Independent Titan plugin **Doctor's Raid Consumables**, broker identity
-`DoctorsRaidConsumables`. Enable in its right-click menu or the named section
-under `/dte`; off by default. Settings and inventory cache are **per character**
+`DoctorsRaidConsumables`. Configure and enable directly in the **Raid Consumables**
+tab under `/dte`; off by default. Titan right-click opens this tab, not an item
+context menu. Settings and inventory cache are **per character**
 in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
 
 ## Configure
 
-- Open **My Raid Consumables** and check each item you want to track. One flat
-  checklist controls both inventory and automatic buff goals; uncheck any item
-  to remove it from both. The independent character enable switch is unchanged.
-  Blizzard's native scroll menu keeps every item in that list, bounded to
-  400 UI units or 60% of the screen's UI height, whichever is smaller.
-- Checked persistent buffs form at most three compatible slots: alchemy, food
-  and alcohol. **Any checked alternative** satisfies its slot. Multiple flasks
-  or a flask and an elixir never demand simultaneous incompatible effects or
-  increase the denominator. All checked items remain inventory-tracked.
+- Check items directly in the flat **My Raid Consumables** checklist. The tab's
+  native scroll frame contains the checklist, counts and class/spec controls.
+  Uncheck any item to remove its tracking and automatic goal. No item-category
+  submenus or hidden item-enable controls.
+- Initial choices are curated from the [Skycoach list](https://skycoach.gg/blog/wow-forever/articles/best-consumables),
+  not the full restorative-food catalog. The commercial guide supplies names
+  and role recommendations, not verified IDs or authoritative mechanics.
+  Known supported bag items become additional visible choices after a complete
+  successful bag scan. Discovery does **not** check them. Discoveries remain
+  visible across depletion, unchecking and reload. Unknown bag items / loot
+  are not added. Character-bank scans update counts, not discoveries.
+- Flask, food and alcohol are independent slots. **Any checked alternative**
+  satisfies its slot. Only one flask goal exists; a flask and an elixir are
+  not alternatives to one another.
+- Verified elixir auras have separate goals. Conservative safety groups pause
+  every overlapping checked elixir as **inventory only**, removing those goals
+  from the percentage and automatic choices. E.g. Grizzly + Mongoose (crit),
+  or Phalanx + Fortitude / Defense. Uncheck alternatives to resume.
+  Non-overlapping Fortitude and Defense have separate goals. This is a product
+  safeguard, **not a verified statement of Forever stacking**. Primary tooltips
+  verify effects and aura IDs, but not the detailed elixir stacking matrix.
+  No buff cancellation or speculative aura-name matching.
 - Equivalent items with the same verified granted aura satisfy **one** goal.
   When a slot is missing, currently usable checked carried non-flasks are chosen
   before flasks, then the lowest item ID within that preference. No unchecked
   item is enabled or consumed. The tooltip states this choice order.
-- Potions, runes, utility and Dense Sharpening Stone are **inventory-only**.
+- Potions, runes, utility, weapon items, Juju, Dragonbreath Chili, Wicked Smoothie
+  and unverified/class-buff-overlapping effects are **inventory-only**.
   Weapon-slot enchant identities/application are not verified; there are no
   weapon goals, automatic weapon choices or guessed enchant IDs.
 
-The catalogue is bounded, not every Forever consumable. Unsupported items are
+The visible catalog is curated plus discoveries and retained selections, not
+every Forever consumable. Unsupported items are
 not guessed or inferred from names, item levels, neighboring IDs or Classic.
-Food choices reuse this addon's documented granted-aura catalogue unchanged.
+Food choices reuse this addon's documented granted-aura mappings. Clam Linguine
+and Soaring Pamplona use independently verified item use-spells already mapped
+to the Stamina and Intellect Well Fed auras. Best Food / Best Water and Smart
+Food Buffs catalogs, choices and macros are unchanged.
 No class-buff requests or announcements are included.
 
 ### Existing settings
 
-The one-time checklist migration retains all valid previously tracked items
-and explicitly selected valid goal items, plus the enable flag and inventory
-cache. Old independent goal controls are removed. A previously inventory-tracked
-persistent buff now contributes to its automatic slot; inventory-only items
-still contribute counts only. Checked alternatives are never silently discarded.
-The versioned migration cannot re-enable an unchecked legacy goal after reload.
+Checklist version 2 retains previous selections (including selected legacy
+foods hidden from the curated base), enable and inventory cache. Unsupported
+integer-ID legacy selections are visible and inventory-only so you can uncheck
+them; no effect is inferred. Old selected `alchemy` goals migrate to their
+actual flask/elixir item. Version-1 checklists never reimport stale old goals.
+Versioned migration cannot re-enable an unchecked legacy goal after reload.
+
+### Class / spec presets
+
+Choose class and spec, then **Review preset replacement...**. The confirmation
+names the checked core, unchecked optional/situational choices and evidence
+limitations. **Replace checked items** replaces the entire selection; Cancel
+changes nothing. It never enables the plugin, removes discoveries or wipes
+quantity caches. Existing selected legacy items remain visible unchecked after
+replacement. Edits/combat invalidate pending confirmation. Edit any checkbox
+afterward; a preset is not a continuously enforced profile.
+
+All nine classes have explicit spec choices, including Fury vs Protection,
+mage Arcane/Fire/Frost, warlock explicit Destruction Shadow/Fire builds and
+druid Cat/Tank. These are role-based recommendations, **not fully optimal or
+independently verified per-spec builds**. Hunter and rogue variants share their
+role baseline; Arms/Fury share Strength recommendations. Demonology's school
+is unverified, so school elixirs stay optional.
+
+| Recommendation baseline | Core checked | Examples left optional |
+| --- | --- | --- |
+| Strength melee | Grizzly, Steaming Stag Steak, Rumsey Rum | Mongoose, flask choice, damage potions, weapon items |
+| Agility / Hunter | Mongoose, Grilled Squid, Rumsey Rum | Grizzly, Juju / Firewater, potions, weapon items |
+| Tank | Titans, Phalanx, Savory Turtle Stew, Rumsey Rum | Fortitude / Defense **alternatives**, threat elixirs, Stoneshield |
+| Healer | Distilled Wisdom, Greater Cleric's, Greater Mageblood, Sage's Tea, Rumsey Rum | Mana potions / runes / oils, Intellect or Spirit options |
+| Caster | Supreme Power, Greater Arcane, Lobster Stew, Rumsey Rum | Food alternatives, oils, potions, Mageblood |
+
+Shadow priest / explicit Shadow warlock add Shadow Power to core; Elemental /
+Balance add Nature Power. Fire (+10) and Frost (+15) elixirs remain optional;
+21546 is **Holy**, not Fire. Retribution leaves Supreme Power vs Titans to the
+user. Natural flasks are always situational / unchecked: +30 Stamina everywhere,
+extra bonus only in Mount Hyjal, Hyjal Summit and Barrow Deeps, not Onyxia.
+Natural Swiftness uses spell **1293743**, whose tooltip name is misleading.
+
+Intellect / Spirit elixirs (including Cunning, Owl and Sages) are inventory-only
+until overlap with class buffs is independently verified. Unknown Juju auras,
+Chili's questionable player aura and Smoothie's unknown Well Fed aura never
+produce false missing goals or automatic consumption. Blasted Lands items and
+weapon oils/stones remain inventory-only pending stacking/enchant verification.
+No nonexistent **Superior Wizard Oil** entry: **Wizard Oil (20750)** is a
+separately verified item, not a guessed alias.
+
+Verified account-bound Grilled Squid (287974), Free Action Potion (287976) and
+Elemental Sharpening Stone (287980) are discovery-only extras. Copies have the
+same primary use-spells/effects as 13928 / 5634 / 18262. Grilled Squid shares
+one aura goal; all item quantities remain separate, and only checked IDs can
+be consumed. Copies are not automatically checked by a preset.
 
 ## Percentage and inventory
 
@@ -91,7 +156,7 @@ Other broker displays offer status/settings only.
 
 ## Verified data and APIs
 
-Rechecked **2026-12-28**. Public data/API evidence, **not native game execution**.
+Rechecked **2026-12-29**. Public data/API evidence, **not native game execution**.
 Blizzard UI mirror `Gethe/wow-ui-source` Forever revision
 `2b3f09328bec9bc7ccc08aa3a15090d0307d86ac`:
 
@@ -134,15 +199,27 @@ Live Forever tooltip evidence:
 | Arcane Powder (17020) | Inventory only; reagent, not an automatic buff | [item](https://nether.wowhead.com/forever/tooltip/item/17020) |
 | Supported foods | Existing reviewed granted auras | [Food source chains](food-buffs.md#verified-grant-chains) |
 
-Flask item and buff text explicitly says one flask at a time. The alchemy
-slot further restricts all supported flasks/elixirs to a single alternative goal;
-this is conservative product behavior, not a claim about all game stacking.
-Food and alcohol stacking combinations need live acceptance for the selected
-character. Equivalence means identical verified aura identity, not equal
-potency; the aura cannot identify which food originally supplied it. A newly
-checked alchemy alternative is only actionable while no checked alchemy buff
-is active, and flasks always require explicit confirmation. An unchecked active
-buff does not satisfy a slot. No buff cancellation API is called.
+Additional data comes from [primary item tooltips](https://nether.wowhead.com/forever/tooltip/item/250351)
+and [primary spell/buff tooltips](https://nether.wowhead.com/forever/tooltip/spell/1250986).
+Replace the trailing ID with the catalog's item or aura ID to inspect each
+record. The [editorial stacking guide](https://www.wowhead.com/forever/guide/consumables-elixirs-stacking-overview-guide)
+informs conservative exclusions only; it is not primary proof.
+
+| Additional effect | Item → verified player aura |
+| --- | --- |
+| Natural Accuracy / Aggression / Precision / Swiftness | 274273–274276 → 1293740–1293743 |
+| Phalanx / Greater Fortitude / Greater Defense | 250329 → 1250920; 250335 → 1250931; 13445 → 11348 |
+| Grizzly / Greater Arcane / Cleric's / Mageblood | 250351 → 1250986; 13454 → 17539; 250333 → 1250926; 250341 → 1250948 |
+| Shadow / Nature / Frost / Fire / Holy Power | 9264 → 11474; 250343 → 1250972; 17708 → 21920; 6373 → 7844; 21546 → 1310077 |
+| Clam Linguine / Soaring Pamplona | 250081 use 1248398 → 1248406; 250066 use 1248400 → 1248421 |
+| Account-bound copies, independently rechecked | [287974](https://nether.wowhead.com/forever/tooltip/item/287974) use 1249522; [287976](https://nether.wowhead.com/forever/tooltip/item/287976) use 6615; [287980](https://nether.wowhead.com/forever/tooltip/item/287980) use 22756 |
+
+Flask item text explicitly says one flask at a time. Food, alcohol, disjoint
+elixirs and class-buff stacking combinations still need live acceptance for
+the selected character. Equivalence means identical verified aura identity,
+not equal potency; the aura cannot identify which food supplied it. An unchecked
+active buff does not satisfy a slot. No buff cancellation API is called.
+Season of Discovery-only duplicates 223913 / 223912 are excluded.
 
 ## Verification and manual acceptance
 
@@ -154,8 +231,10 @@ Mocks **cannot establish secure execution, taint freedom or game compatibility**
 Before calling this ready in game, independently review and install the
 integrated candidate. Then:
 
-1. Enable the fifth Titan entry and check known carried consumables in
-   **My Raid Consumables**. Uncheck/recheck them and reload; no hidden selections.
+1. Right-click the Raid Consumables Titan entry: its dedicated tab opens.
+   Check / uncheck items directly; inspect flat native scrolling and counts.
+   Confirm supported bag discoveries remain visible unchecked after reload;
+   unknown loot is absent. Check retained legacy selections can be unchecked.
 2. Confirm 0%, partial percentage and 100% with actual aura gains/expiry.
 3. Confirm bank-only goals count but cannot consume; open/close/reload the bank
    and inspect cached/unread labels and quantities.
@@ -164,5 +243,14 @@ integrated candidate. Then:
 5. Verify each non-flask click spends at most one item; combat blocks all actions.
 6. Check native errors/taint logs and unchanged Best Food/Water, other plugins,
    user macros, key bindings and native item choice.
+7. Preview class/spec presets, Cancel (no changes), then confirm replacement.
+   Only core is checked, enable unchanged; optional choices remain editable.
+   Test live layout / scroll / hitboxes at your UI scale.
+8. Independently verify real elixir aura IDs and stacking with a flask, food,
+   alcohol and raid class buffs. Do not interpret safety-group labels as proven
+   mechanics. Confirm overlapping choices have inventory counts but no auto
+   goals, and unsupported effects never trigger spending. Verify the account-
+   bound copy's aura in game. Resolve Juju / Chili / Smoothie / weapon identity
+   gaps before adding automatic handling.
 
 No installation or game-client validation is part of this worker's candidate.

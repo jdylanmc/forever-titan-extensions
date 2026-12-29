@@ -238,6 +238,7 @@ function Wow.new()
 	function methods:IsEnabled() return self.enabled end
 	function methods:Enable() self.enabled = true end
 	function methods:Disable() self.enabled = false end
+	function methods:SetEnabled(value) self.enabled = value end
 	function methods:GetSelectedIndex() return self.selectedIndex end
 	function methods:GetMaxLetters() return self.maxLetters or 0 end
 	function methods:GetMaxBytes() return self.maxBytes or 0 end
@@ -264,6 +265,7 @@ function Wow.new()
 	function methods:SetMaxLetters(value) self.maxLetters = value end
 	function methods:SetupMenu(callback)
 		self.menuCallback = callback
+		self.menuGenerator = callback
 		self.menu = {}
 		local root = {}
 		function root:CreateTitle() end
@@ -314,6 +316,7 @@ function Wow.new()
 	function methods:SetBackdrop(value) self.backdrop = value end
 	function methods:SetClampedToScreen(value) self.clamped = value end
 	function methods:EnableMouse(value) self.mouse = value end
+	function methods:SetFrameStrata(value) self.frameStrata = value end
 	function methods:EnableMouseWheel(value) self.mouseWheel = value end
 	function methods:RegisterForDrag(...) self.dragButtons = { ... } end
 	function methods:SetJustifyH() end

@@ -4,7 +4,158 @@ function ns.ShowBrokerMenu()
 	return ns.OpenSettingsTab("general")
 end
 
+function ns.CreateRaidConsumableSettings(parent, prefix)
+	local panel = CreateFrame("Frame", nil, parent)
+	local items, rows = {}, {}
+	local selectedClass, selectedPreset = "WARRIOR"
+	local function label(text)
+		local caption = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		caption:SetText(text)
+		caption:SetJustifyH("LEFT")
+		caption:SetNonSpaceWrap(true)
+		items[#items + 1] = { object = caption, label = true }
+		return caption
+	end
+	local function checkbox(name, text, action)
+		local control = CreateFrame("CheckButton", prefix .. name, panel, "UICheckButtonTemplate")
+		control:SetSize(26, 26)
+		local caption = control:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		caption:SetPoint("TOPLEFT", control, "TOPRIGHT", 4, -4)
+		caption:SetJustifyH("LEFT")
+		caption:SetNonSpaceWrap(true)
+		caption:SetText(text)
+		control:SetScript("OnClick", action)
+		return { object = control, caption = caption }
+	end
+	label("My Raid Consumables — this character")
+	label("Curated raid choices plus supported bag discoveries retained across reload. No full low-level catalog.\n"
+		.. "Presets are recommendations, not verified optimal builds. Confirmed apply REPLACES checked items;\n"
+		.. "only core is checked, optional / situational remain unchecked. Edit afterward. Enable is unchanged.")
+	local enabled = checkbox("RaidConsumablesEnabled", "Enable Raid Consumables (off by default)",
+		function(self) ns.SetRaidConsumableEnabled(self:GetChecked() == true) end)
+	items[#items + 1] = enabled
+	label("Class / spec recommendation")
+	local classControl = CreateFrame("DropdownButton", prefix .. "RaidConsumablesClass", panel, "WowStyle1DropdownTemplate")
+	classControl:SetSize(340, 26)
+	items[#items + 1] = { object = classControl }
+	local specControl = CreateFrame("DropdownButton", prefix .. "RaidConsumablesSpec", panel, "WowStyle1DropdownTemplate")
+	specControl:SetSize(340, 26)
+	items[#items + 1] = { object = specControl }
+	local function chooseClass(key)
+		selectedClass, selectedPreset = key, nil
+		for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
+			if preset.class == key then selectedPreset = preset; break end
+		end
+	end
+	local settings = ns.InitializeRaidConsumables()
+	for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
+		if settings and settings.preset == preset.key then selectedClass, selectedPreset = preset.class, preset end
+	end
+	if not selectedPreset then
+		local _, class = UnitClass("player")
+		for _, entry in ipairs(ns.RAID_CONSUMABLE_PRESET_CLASSES) do
+			if class == entry.key then selectedClass = class end
+		end
+		chooseClass(selectedClass)
+	end
+	classControl:SetupMenu(function(_, root)
+		for _, class in ipairs(ns.RAID_CONSUMABLE_PRESET_CLASSES) do
+			root:CreateRadio(class.label, function() return selectedClass == class.key end,
+				function() chooseClass(class.key); panel:Refresh() end)
+		end
+	end)
+	specControl:SetupMenu(function(_, root)
+		for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
+			if preset.class == selectedClass then
+				root:CreateRadio(preset.spec, function() return selectedPreset == preset end,
+					function() selectedPreset = preset; panel:Refresh() end)
+			end
+		end
+	end)
+	local apply = CreateFrame("Button", prefix .. "RaidConsumablesApply", panel, "UIPanelButtonTemplate")
+	apply:SetSize(340, 30)
+	apply:SetText("Review preset replacement...")
+	apply:SetScript("OnClick", function() if selectedPreset then ns.RequestRaidConsumablePreset(selectedPreset.key) end end)
+	items[#items + 1] = { object = apply }
+	local recommendation = label("")
+	local status = label("")
+	label("Flasks / food / alcohol: one chosen alternative per slot. Distinct safe elixir goals count separately.\n"
+		.. "Overlapping elixir safety groups pause auto handling until alternatives are unchecked; stacking needs native tests.\n"
+		.. "Inventory-only items never affect percentage or automatic use. Bank cache cannot grant an action.\n"
+		.. "Titan uses one carried missing-goal item outside combat. EVERY flask needs its separate consumption confirmation.")
+	label("Checked items track bags / character bank / total. Core / optional labels describe the preview, not extra selections.")
+	local fixedCount = #items
+	function panel:Layout(width)
+		self:SetWidth(width)
+		local y = 0
+		for _, item in ipairs(items) do
+			local object = item.object
+			object:ClearAllPoints()
+			object:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -y)
+			local height = object:GetHeight()
+			if item.label then
+				object:SetWidth(math.max(1, width))
+				height = object:GetStringHeight()
+			elseif item.caption then
+				item.caption:SetWidth(math.max(1, width - 32))
+				height = math.max(height, item.caption:GetStringHeight() + 4)
+			else object:SetWidth(math.max(1, math.min(340, width))) end
+			y = y + height + 12
+		end
+		self:SetHeight(y)
+		if parent.UpdateScrollChildRect then parent:UpdateScrollChildRect() end
+	end
+	function panel:Refresh()
+		local state = ns.RaidConsumableSnapshot()
+		enabled.object:SetChecked(state and state.enabled == true)
+		enabled.object:SetEnabled(not InCombatLockdown())
+		classControl:OverrideText(selectedClass)
+		specControl:OverrideText(selectedPreset and selectedPreset.spec or "Select spec")
+		apply:SetEnabled(not InCombatLockdown())
+		recommendation:SetText(selectedPreset and selectedPreset.note or "")
+		status:SetText(not state and "Unavailable" or (state.enabled and "" or "Off — ")
+			.. (state.total == 0 and "No automatic goals"
+				or state.unknown > 0 and "Aura unknown; auto handling paused"
+				or state.percent .. "% buffed (" .. state.active .. "/" .. state.total .. ")")
+			.. (InCombatLockdown() and "\nChanges / consumption locked during combat." or ""))
+		local tiers = {}
+		if selectedPreset then
+			for _, tier in ipairs({ "core", "optional", "situational" }) do
+				for _, id in ipairs(selectedPreset[tier]) do if not tiers[id] then tiers[id] = tier end end
+			end
+		end
+		for _, row in pairs(rows) do row.object:Hide() end
+		for index = #items, fixedCount + 1, -1 do items[index] = nil end
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do
+			if not rows[id] then
+				rows[id] = checkbox("RaidConsumable" .. id, "", function(control)
+					ns.SetRaidConsumableTracked(id, control:GetChecked() == true)
+				end)
+			end
+			local row, item = rows[id], ns.RAID_CONSUMABLES[id]
+			local inventoryOnly = not item.goal or state and state.inventoryOnly[id]
+			local bags, bank = state and state.bags[id], state and state.bank[id]
+			row.caption:SetText(ns.RaidConsumableItemName(id)
+				.. (tiers[id] and (" [" .. tiers[id] .. " recommendation]") or "")
+				.. (inventoryOnly and " [inventory only]" or "")
+				.. "\nBags " .. (bags or "?") .. " / bank " .. (bank or "?")
+				.. " / total " .. (bags ~= nil and bank ~= nil and bags + bank or "?")
+				.. (state and state.inventoryOnly[id] and ("\n" .. state.inventoryOnly[id]) or ""))
+			row.object:SetChecked(state and state.tracked[id] == true)
+			row.object:SetEnabled(not InCombatLockdown())
+			row.object:Show()
+			items[#items + 1] = row
+		end
+		if self:GetWidth() > 0 then self:Layout(self:GetWidth()) end
+	end
+	ns.WatchRaidConsumables(function() panel:Refresh() end)
+	panel:SetScript("OnShow", function() ns.RefreshRaidConsumables(true); panel:Refresh() end)
+	panel:Refresh()
+	return panel
+end
+
 function ns.CreateSettings(parent, prefix, section)
+	if section == "raidConsumables" then return ns.CreateRaidConsumableSettings(parent, prefix) end
 	local panel = CreateFrame("Frame", nil, parent)
 	local items, controls = {}, {}
 	local config = ns.InitializeSmartConsumables()
@@ -168,7 +319,7 @@ function ns.CreateSettings(parent, prefix, section)
 		button("RaidConsumables", "My Raid Consumables",
 			function(self) ns.ShowRaidConsumableMenu(self) end)
 		label("Check the consumables you want to track in one list. Buff goals follow your selections automatically.\n"
-			.. "One alchemy, food and alcohol goal; ANY checked alternative satisfies its slot. Out-of-stock goals still count.\n"
+			.. "Separate flask, food, alcohol and safe elixir goals. Out-of-stock goals still count.\n"
 			.. "Potions, runes, utility and unverified weapon enchants are inventory-only.\n"
 			.. "Character-bank counts remain cached while closed; unread counts are unknown, never assumed zero.\n"
 			.. "Titan clicks use one carried usable missing-goal item outside combat. EVERY flask requires\n"
