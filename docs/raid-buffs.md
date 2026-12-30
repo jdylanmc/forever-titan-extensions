@@ -23,7 +23,8 @@ icon/buff, provider names, and the player's aura status or remaining `m:ss`.
 **Available** means class-potential coverage in the current party/raid, not
 verified spell knowledge. It includes **Yourself**, even outside a group,
 for enabled compatible own-class families; those families still never count
-or request. **Unavailable** contains compatible tracked goals without a
+or request. A druid's tracked Mark/Gift is first in **Available**, solo or grouped,
+without changing teammate request order. **Unavailable** contains compatible tracked goals without a
 provider or without another paladin's blessing capacity. All its cells are
 gray, even if the player still has an active aura. Incomplete roster data
 uses **Unknown** instead of falsely declaring absent classes unavailable.

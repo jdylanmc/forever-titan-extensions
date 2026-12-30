@@ -143,6 +143,28 @@ describe("Doctor's Raid Buffs", function()
 			assert.equals(0, #world.chat)
 		end)
 
+		for _, group in ipairs({ "party", "raid" }) do
+			it("puts tracked self Wild first in Available without changing " .. group .. " requests", function()
+				local world, ns = druid()
+				world.party, world.members = true, 2
+				world.raid = group == "raid"
+				world.units.party1, world.units.party2 = "PRIEST", "DRUID"
+				world.units.raid1, world.units.raid2 = "PRIEST", "DRUID"
+				local model = ns.RaidBuffAvailabilitySnapshot()
+				assert.equals("mark", model.available[1].goal.key)
+				assert.equals("fortitude", model.available[2].goal.key)
+				assert.is_truthy(table.concat(model.available[1].providers, ", "):find("Yourself", 1, true))
+				assert.equals("ff0000", model.available[1].color)
+				world:aura(9885)
+				local action = ns.RaidBuffClickAction()
+				assert.equals("request", action.kind)
+				assert.equals("fortitude", action.key)
+				assert.is_true(ns.RequestNextRaidBuff(action))
+				assert.equals(group == "raid" and "RAID" or "PARTY", world.chat[1].channel)
+				assert.matches("Power Word: Fortitude", world.chat[1].message)
+			end)
+		end
+
 		it("uses the highest known Gift and only its verified bag reagent, otherwise highest Mark", function()
 			local world, ns = druid()
 			world.known[21849], world.known[21850], world.counts[17021], world.counts[17026] = true, true, 9, 1

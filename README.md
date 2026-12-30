@@ -28,6 +28,7 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   Per-buff toggles default on; disabled and own-class buffs never count or
   request. Unknown player class blocks requests without using cached identity.
   Own-class buffs may appear Available as **Yourself**, without becoming requests.
+  A druid's tracked Mark/Gift stays first in Available, solo or grouped.
   A druid's Titan click casts missing/expiring tracked Mark/Gift on self outside
   combat: highest known Gift with its carried reagent, otherwise highest known
   Mark. Fresh self buffs skip to the next missing/expiring teammate request; unknown

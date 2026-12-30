@@ -315,7 +315,11 @@ function ns.RaidBuffAvailabilitySnapshot()
 			local section = #providers > 0 and capacity and model.available
 				or state.groupUnknown and model.unknown or model.unavailable
 			if section ~= model.available then row.color = "808080" end
-			section[#section + 1] = row
+			if section == model.available and state.playerClass == "DRUID" and goal.key == "mark" then
+				table.insert(section, 1, row)
+			else
+				section[#section + 1] = row
+			end
 		end
 	end
 	return model
