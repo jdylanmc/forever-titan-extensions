@@ -513,8 +513,8 @@ end
 
 local hoverTip
 
-function ns.AddRaidConsumableTooltip(tip)
-	local model = ns.RaidConsumableReadiness(true)
+function ns.AddRaidConsumableTooltip(tip, immediate)
+	local model = ns.RaidConsumableReadiness(immediate ~= false)
 	if not model then
 		ns.NativeTooltipColumns(tip, "raidReadiness", "Doctor's Raid Consumables", {})
 		return
@@ -548,7 +548,7 @@ end
 ns.WatchRaidConsumables(function()
 	local tip = hoverTip
 	if tip and tip.raidReadinessActive and tip:IsShown() then
-		ns.AddRaidConsumableTooltip(tip)
+		ns.AddRaidConsumableTooltip(tip, false)
 		tip:Show()
 	end
 end)

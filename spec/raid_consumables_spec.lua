@@ -1,6 +1,6 @@
 local Wow = require("spec.support.wow")
 
-local function setup(saved, broker)
+local function setup(saved, broker, beforeBroker)
 	local world = Wow.new()
 	local env, ns = world.env, world.namespace
 	env._G = env
@@ -99,6 +99,7 @@ local function setup(saved, broker)
 		assert.equals("[combat] hide; show", driver)
 		frame.driver = driver
 	end
+	if beforeBroker then beforeBroker(world) end
 	world:load("RaidConsumablesBroker.lua")
 	world:event("PLAYER_LOGIN")
 	local titan = env.CreateFrame("Button", "TitanPanelDoctorsRaidConsumablesButton", env.UIParent)
@@ -596,6 +597,122 @@ describe("Raid Consumables read-only readiness hover", function()
 		end
 		error("Rumsey readiness row missing")
 	end
+
+	it("keeps secure broker hover fresh without rescanning 192 slots on idle ticks", function()
+		local world, ns = setup({ raidConsumables = {
+			enabled = true, clickToUse = true, tracked = { [21151] = true },
+			cache = { bank = { [21151] = 7 } },
+		} }, true)
+		world.env.DoctorsTitanExtensionsDB = { enabled = false }
+		world.env.C_Item.GetItemInfo = function() return nil end
+		world.env.C_Container.GetContainerNumSlots = function() return 32 end
+		local reads, read = 0, world.env.C_Container.GetContainerItemID
+		world.env.C_Container.GetContainerItemID = function(...)
+			reads = reads + 1
+			return read(...)
+		end
+		world:add(21151, 10, 0); world:add(21151, 10, 4)
+		local tip = tooltip(world)
+		world.env.GameTooltip = tip
+		local overlay = world.named.DoctorsRaidConsumablesTitanClick
+		overlay:Fire("OnEnter")
+		assert.equals(192, reads)
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[27]", rumRow(tip).total.text)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		reads = 0
+		world.auras[25804] = { spellId = 25804, expirationTime = 50 }
+		for _ = 1, 5 do world:tick(0.2) end
+		assert.equals(0, reads)
+		assert.equals("100% buffed", world.objects.DoctorsRaidConsumables.text)
+		overlay:Fire("OnLeave")
+		world.items[21151].count = 5
+		overlay:Fire("OnEnter", false)
+		assert.equals(192, reads)
+		assert.equals("10", rumRow(tip).bags.text)
+		assert.equals("[17]", rumRow(tip).total.text)
+		reads = 0
+		world.items[21151].count = 10
+		world:event("BAG_UPDATE", 0); world:tick(0.2)
+		assert.equals(192, reads)
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[27]", rumRow(tip).total.text)
+		reads = 0
+		world.items[21151].count = 4
+		world:event("BAG_UPDATE_DELAYED"); world:tick(0.2)
+		assert.equals(192, reads)
+		assert.equals("8", rumRow(tip).bags.text)
+		assert.equals("[15]", rumRow(tip).total.text)
+		reads = 0
+		for _ = 1, 5 do world:tick(0.2) end
+		assert.equals(0, reads)
+	end)
+
+	it("keeps unread secure hover counts unknown until complete bag events arrive", function()
+		local world, ns = setup({ raidConsumables = {
+			enabled = true, clickToUse = true, tracked = { [21151] = true },
+		} }, true, function(initial)
+			initial:add(21151, 4)
+			initial.env.C_Item.GetItemInfo = function() return nil end
+			initial.items[21151].count = nil
+		end)
+		local tip = tooltip(world)
+		world.env.GameTooltip = tip
+		local overlay = world.named.DoctorsRaidConsumablesTitanClick
+		overlay:Fire("OnEnter", false)
+		assert.equals("?", rumRow(tip).bags.text)
+		assert.equals("[?]", rumRow(tip).total.text)
+		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
+		local reads, read = 0, world.env.C_Container.GetContainerItemID
+		world.env.C_Container.GetContainerItemID = function(...)
+			reads = reads + 1
+			return read(...)
+		end
+		for _ = 1, 5 do world:tick(0.2) end
+		assert.equals(0, reads)
+		assert.equals("?", rumRow(tip).bags.text)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		world.items[21151].count = 4
+		world:event("ITEM_DATA_LOAD_RESULT", 21151, true); world:tick(0.2)
+		assert.equals(16, reads)
+		assert.equals("4", rumRow(tip).bags.text)
+		assert.is_true(ns.RaidConsumableSnapshot().bagFresh)
+		world.items[21151].count = nil
+		world:event("BAG_UPDATE_DELAYED"); world:tick(0.2)
+		assert.equals("4", rumRow(tip).bags.text)
+		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
+		reads = 0
+		for _ = 1, 5 do world:tick(0.2) end
+		assert.equals(0, reads)
+		assert.equals("4", rumRow(tip).bags.text)
+	end)
+
+	it("redraws accessible bank events from the single refreshed scan on an off broker hover", function()
+		local world, ns = setup({ raidConsumables = { tracked = { [21151] = true } } }, true)
+		world:add(21151, 2); world:add(21151, 3, 6)
+		world.env.C_Item.GetItemInfo = function() return nil end
+		world:event("BANKFRAME_OPENED"); world:tick(0.2)
+		local tip = tooltip(world)
+		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+		tip:Show()
+		assert.equals("2", rumRow(tip).bags.text)
+		assert.equals("[5]", rumRow(tip).total.text)
+		local reads, read = 0, world.env.C_Container.GetContainerItemID
+		world.env.C_Container.GetContainerItemID = function(...)
+			reads = reads + 1
+			return read(...)
+		end
+		world.bankCounts[21151] = 8
+		world:event("PLAYERBANKSLOTS_CHANGED"); world:tick(0.2)
+		assert.equals(17, reads)
+		assert.equals("2", rumRow(tip).bags.text)
+		assert.equals("[10]", rumRow(tip).total.text)
+		assert.is_true(ns.RaidConsumableSnapshot().bankFresh)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		reads = 0
+		for _ = 1, 5 do world:tick(0.2) end
+		assert.equals(0, reads)
+	end)
 
 	it("requeries two acquired rum stacks on native broker hover even with both plugins off", function()
 		local world, ns = setup({ raidConsumables = {

@@ -67,9 +67,9 @@ local function action(button, selection)
 	end
 end
 
-local function showTooltip(button)
+local function showTooltip(button, immediate)
 	GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
-	ns.AddRaidConsumableTooltip(GameTooltip)
+	ns.AddRaidConsumableTooltip(GameTooltip, immediate)
 	GameTooltip:Show()
 end
 
@@ -153,7 +153,7 @@ local function create()
 		clear(overlay)
 		if mouse == "LeftButton" and armed and not armed.flask then armed = nil end
 	end)
-	overlay:SetScript("OnEnter", showTooltip)
+	overlay:SetScript("OnEnter", function(self) showTooltip(self, true) end)
 	overlay:SetScript("OnLeave", function(self)
 		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
 	end)
@@ -189,7 +189,7 @@ local function sync()
 	armed = selection
 	action(overlay, selection)
 	overlay:Show()
-	if GameTooltip:GetOwner() == overlay then showTooltip(overlay) end
+	if GameTooltip:GetOwner() == overlay then showTooltip(overlay, false) end
 end
 
 local function register()

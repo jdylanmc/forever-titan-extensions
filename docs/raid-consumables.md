@@ -15,7 +15,9 @@ tab under `/dte`; off by default. Titan right-click opens this tab, not an item
 context menu. Settings and inventory cache are **per character**
 in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
 
-Hover rechecks carried inventory even while the plugin or main tracker is off.
+Initial and reopened hover recheck carried inventory even while the plugin or
+main tracker is off. Periodic secure-target tooltip redraws reuse that cache;
+idle 0.2-second updates do not rescan bags.
 `BAG_UPDATE`, `BAG_UPDATE_DELAYED` and item-data events refresh an open tooltip
 on the existing next-frame update; there is no inventory polling timer.
 The carried scan uses Forever's `Enum.BagIndex.Backpack`, `Bag_1` through `Bag_4`
