@@ -121,12 +121,26 @@ function ns.ShowRaidBuffMenu()
 	return ns.OpenSettingsTab and ns.OpenSettingsTab("raidBuffs") or false
 end
 
+local function soloText(model)
+	if model.state.playerClass == "DRUID" then
+		for _, row in ipairs(model.available) do
+			if row.goal.key == "mark" then
+				return row.color == "ff0000" and "Self buff missing"
+					or row.color == "ff8000" and "Self buff expiring"
+					or row.color == "00ff00" and "Self buff active" or "Self aura unknown"
+			end
+		end
+	end
+	return "No group"
+end
+
 local function sync()
 	if not object then return end
-	local state = ns.RaidBuffSnapshot()
+	local model = ns.RaidBuffAvailabilitySnapshot()
+	local state = model.state
 	object.text = not state.enabled and "off" or state.playerClassUnknown and "Class unknown"
 		or state.groupUnknown and "Group unknown"
-		or not state.channel and "No group" or state.unknown > 0 and state.missing .. " missing / aura unknown"
+		or not state.channel and soloText(model) or state.unknown > 0 and state.missing .. " missing / aura unknown"
 		or state.missing .. " missing"
 	if state.enabled and state.coverage then object.text = object.text .. " / role unknown" end
 	if not outsideCombat() then armed, clicked = nil, nil; return end

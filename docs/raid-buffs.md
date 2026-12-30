@@ -146,6 +146,11 @@ self aura is a cast candidate; green skips to the next missing or orange
 expiring tracked teammate request, preserving role priority, exact messages
 and chat cooldowns. The bar still counts missing goals, not expiring goals.
 Gray/unknown self aura does nothing, never blindly refreshes.
+Solo druids see **Self buff missing**, **Self buff expiring**, **Self buff active**
+or **Self aura unknown** on the bar instead of **No group** while Mark/Gift is
+tracked. This is aura status, not a promise that a spell is known or can succeed.
+No party or raid is required for the self-cast; fresh self buffs send no chat
+while solo. Group missing counts and chat still require actual group providers.
 
 Check `C_SpellBook.IsSpellKnown` highest rank first. Prefer the highest known
 Gift of the Wild only when its exact reagent is currently carried:

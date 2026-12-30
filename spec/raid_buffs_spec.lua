@@ -1,7 +1,7 @@
 local Wow = require("spec.support.wow")
 local nativeTooltip = require("spec.support.native_tooltip")
 
-local function setup(saved, broker, preserve)
+local function setup(saved, broker, preserve, initialize)
 	local world = Wow.new()
 	local env, ns = world.env, world.namespace
 	env._G = env
@@ -58,6 +58,7 @@ local function setup(saved, broker, preserve)
 		end
 		return table.concat(lines, "\n")
 	end
+	if initialize then initialize(world, ns) end
 	if broker then
 		local create = env.CreateFrame
 		env.CreateFrame = function(kind, name, parent, template)
@@ -90,14 +91,14 @@ local function setup(saved, broker, preserve)
 		end
 		env.RegisterStateDriver = function(frame, _, driver) frame.driver = driver end
 		env.GameTooltip = nativeTooltip(world)
-		function world:attachRaidTitan()
+		function world:attachRaidTitan(initial)
 			local titan = env.CreateFrame("Button", "TitanPanelDoctorsRaidBuffsButton", env.UIParent)
 			titan.ldb_obj = self.objects.DoctorsRaidBuffs
 			titan.left, titan.bottom = 100, 700
 			titan:SetSize(160, 20)
 			env.TitanPanelDoctorsRaidBuffsButton = titan
 			self.titan = titan
-			ns.RefreshRaidBuffs()
+			if not initial then ns.RefreshRaidBuffs() end
 			return self.named.DoctorsRaidBuffsTitanClick
 		end
 		function world:secureClick(mouse)
@@ -110,7 +111,11 @@ local function setup(saved, broker, preserve)
 		end
 		local library = {}
 		function library:GetDataObjectByName(name) return world.objects[name] end
-		function library:NewDataObject(name, object) world.objects[name] = object; return object end
+		function library:NewDataObject(name, object)
+			world.objects[name] = object
+			if world.initialRaidTitan then world:attachRaidTitan(true) end
+			return object
+		end
 		env.LibStub = function() return library end
 		ns.OpenSettingsTab = function(key) world.openedTab = key; return true end
 		env.MenuUtil = { CreateContextMenu = function() error("Raid Buffs must not open context menus") end }
@@ -122,6 +127,96 @@ end
 
 describe("Doctor's Raid Buffs", function()
 	describe("druid hardware self casting", function()
+		local function soloLogin(change, enabled)
+			return setup({ raidBuffs = { enabled = enabled ~= false, profiles = { [1] = "HEALER" } } },
+				true, true, function(world)
+					world.units.player, world.party, world.role = "DRUID", false, "HEALER"
+					world.initialRaidTitan = true
+					world.known[9885] = true
+					if change then change(world) end
+				end)
+		end
+
+		it("arms solo Gift on initial broker registration for missing and expiring self buffs", function()
+			for _, expiring in ipairs({ false, true }) do
+				local world, ns = soloLogin(function(current)
+					current.known[21849], current.known[21850] = true, true
+					current.counts[17021], current.counts[17026] = 9, 1
+					if expiring then
+						current.auras[21850] = { spellId = 21850, duration = 3600,
+							expirationTime = current.now + 599 }
+					end
+				end)
+				local button = world.named.DoctorsRaidBuffsTitanClick
+				assert.is_truthy(button)
+				assert.equals(button.nativeClick, button.scripts.OnClick)
+				assert.equals("spell", button.attributes.type1)
+				assert.equals(21850, button.attributes.spell1)
+				assert.equals("player", button.attributes.unit)
+				assert.equals(world.titan:GetLeft(), button:GetLeft())
+				assert.equals(world.titan:GetWidth(), button:GetWidth())
+				assert.equals(expiring and "Self buff expiring" or "Self buff missing",
+					world.objects.DoctorsRaidBuffs.text)
+				local model = ns.RaidBuffAvailabilitySnapshot()
+				assert.is_nil(model.state.channel)
+				assert.equals("mark", model.available[1].goal.key)
+				assert.same({ "Yourself" }, model.available[1].providers)
+				assert.matches("Yourself", world:tooltip())
+				world:secureClick()
+				assert.equals(1, world.casts)
+				assert.equals(21850, world.castSpell)
+				assert.equals("player", world.castUnit)
+				assert.equals(0, #world.chat)
+				assert.is_nil(button.attributes.type1)
+			end
+		end)
+
+		it("arms solo Mark initially and disarms reagent drift instead of substituting another cast", function()
+			local world, ns = soloLogin(function(current)
+				current.known[21850] = true
+			end)
+			local button = world.named.DoctorsRaidBuffsTitanClick
+			assert.equals(9885, button.attributes.spell1)
+			assert.equals("Self buff missing", world.objects.DoctorsRaidBuffs.text)
+			world:secureClick()
+			assert.equals(1, world.casts)
+			assert.equals(9885, world.castSpell)
+			world.counts[17026] = 1
+			ns.RefreshRaidBuffs()
+			assert.equals(21850, button.attributes.spell1)
+			world.counts[17026] = 0
+			world:secureClick()
+			assert.equals(1, world.casts)
+			assert.is_nil(button.attributes.type1)
+			assert.equals(0, #world.chat)
+			assert.is_false(ns.RequestNextRaidBuff())
+		end)
+
+		it("keeps initial fresh, unknown, unlearned, tracked-off and globally disabled solo clicks inert", function()
+			for _, case in ipairs({
+				{ change = function(world) world:aura(9885) end, text = "Self buff active" },
+				{ change = function(world) world.auraSecrets[1126] = true end, text = "Self aura unknown" },
+				{ change = function(world) world.known = {} end, text = "Self buff missing" },
+				{ change = function(world)
+					world.env.DoctorsTitanExtensionsCharacterDB.raidBuffs.buffEnabled.mark = false
+				end, text = "No group" },
+				{ enabled = false, text = "off" },
+			}) do
+				local world, ns = soloLogin(case.change, case.enabled)
+				local button = world.named.DoctorsRaidBuffsTitanClick
+				assert.equals(case.text, world.objects.DoctorsRaidBuffs.text)
+				if button then
+					assert.is_nil(button.attributes.type1)
+					world:secureClick()
+				end
+				assert.is_nil(ns.RaidBuffClickAction())
+				assert.is_nil(world.casts)
+				assert.equals(0, #world.chat)
+				assert.is_false(ns.RequestNextRaidBuff())
+				assert.equals(case.enabled ~= false, ns.InitializeRaidBuffs().enabled)
+			end
+		end)
+
 		local function druid(broker)
 			local world, ns = setup(nil, broker)
 			world.units.player, world.party, world.role = "DRUID", false, "HEALER"
