@@ -133,8 +133,9 @@ otherwise only retained selections appear. Destruction shows school options
 unless an explicit matching school profile was saved.
 
 Hover shows only its title and **one line** per consumable:
-`[item icon] Item name    X (bank: y) [total: Z]`, where `X` is bags,
-`y` is bank and `Z` is their sum. Native two-column rows align names and counts.
+`[item icon] Item name    X [Y]`, where `X` is carried inventory (bags)
+and `Y` is the character total (bags plus bank). Bank is not shown separately.
+Native two-column rows align names and counts.
 Each name has an inline native item icon, using the native icon lookup or cached
 item artwork; unavailable artwork uses the existing question-mark icon.
 No table headers, item tags, profile summary or footer appear. Priority is
@@ -150,11 +151,11 @@ Verified account-bound copies share one row and their physical stacks are
 summed once. Other foods sharing an aura are not combined into one stock count.
 
 Known counts, including cached facts, appear as numbers without `~`.
-Unread counts remain `?`: an unread bank shows `X (bank: ?) [total: ?]`,
+Unread counts remain `?`: an unread bank shows `X [?]`,
 not a false zero or a partial total.
-Bags and bank numbers are colored independently against the item's native
-maximum stack size (`C_Item.GetItemInfo`, eighth return). The name and total
-use the same scale based on the combined total. The icon stays outside color
+Bags and bracketed character totals are colored independently against the item's
+native maximum stack size (`C_Item.GetItemInfo`, eighth return). The name and
+bracketed total use the same scale based on the combined total. The icon stays outside color
 markup; one count's color cannot override another.
 Zero is red; positive stock below 20% is orange, 20–<40% dark yellow,
 40–<60% yellow, 60–<100% chartreuse, and 100% or more green.

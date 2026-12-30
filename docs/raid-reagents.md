@@ -24,7 +24,8 @@ and `raidConsumables.cache`; no separate cache or format migration. Known
 absence in a complete scan is zero. An unread bank or missing old-cache entry
 stays unknown, not zero. Cached closed-bank counts remain usable.
 Each reagent uses the same native icon, eighth-return item stack maximum,
-independent source colors and exact `X (bank: y) [total: Z]` renderer.
+independent bag/character-total colors and exact `X [Y]` renderer, where `X`
+is carried inventory and `Y` is bags plus bank.
 Neither item artwork nor maximum stacks are guessed from this catalogue.
 
 ## Primary Forever records

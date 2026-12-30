@@ -517,8 +517,7 @@ function ns.AddRaidConsumableTooltip(tip)
 		local total = row.bags ~= nil and row.bank ~= nil and row.bags + row.bank or nil
 		local label = "|T" .. icon .. ":16:16|t " .. stockText(row.name, total, stack)
 		local quantities = stockText(count(row.bags), row.bags, stack)
-			.. " (bank: " .. stockText(count(row.bank), row.bank, stack) .. ") [total: "
-			.. stockText(count(total), total, stack) .. "]"
+			.. " [" .. stockText(count(total), total, stack) .. "]"
 		tip:AddDoubleLine(label, quantities, 1, 1, 1, 1, 1, 1)
 		local line = tip:NumLines()
 		tip:GetLeftLine(line):SetWordWrap(false)
