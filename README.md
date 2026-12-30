@@ -84,6 +84,10 @@ Show/hide/position entries in Titan's plugin/bar settings.
 Best Water, Raid Buffs and Raid Consumables use the short Titan labels
 **Drinks:**, **Buffs:** and **Consumables:**. Full settings and tooltip names
 remain unchanged; Titan's show-label preference still controls label visibility.
+On the first reload with this update, Best Water's **Drinks:** label is enabled
+once per character after Titan is ready. You can hide it again in Titan's
+settings; later reloads preserve that choice. Other entries' label preferences
+are unchanged.
 Left-click a consumable entry to consume outside combat; Raid Buffs casts one
 eligible druid self buff or requests one teammate buff instead.
 Hide does not disable a helper.

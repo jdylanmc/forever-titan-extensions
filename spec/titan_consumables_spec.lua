@@ -182,6 +182,134 @@ local function setup(withTitan, withLibrary, saved)
 	return world
 end
 
+local function titanLabelPreferences(world, showLabel, character)
+	local env = world.env
+	world.namespace.Ready = true
+	env.DoctorsTitanExtensionsCharacterDB = character or {}
+	world.labelPreferences = showLabel ~= nil and {
+		ForeverMacroManagerWater = { ShowLabelText = showLabel, ShowIcon = false, DisplayOnRightSide = true },
+		ForeverMacroManagerFood = { ShowLabelText = false },
+		ForeverMacroManagerBandage = { ShowLabelText = false },
+	} or nil
+	world.labelWrites, world.labelRefreshes = {}, {}
+	env.Titan_G = { InitializedPEW = false, plugins = {
+		IsRegistered = function() return world.labelRegistered == true end,
+		GetVar = function(id, key)
+			return world.labelPreferences and world.labelPreferences[id] and world.labelPreferences[id][key]
+		end,
+		SetVar = function(id, key, value)
+			world.labelWrites[#world.labelWrites + 1] = { id, key, value }
+			if world.labelPreferences and world.labelPreferences[id] then
+				world.labelPreferences[id][key] = value
+			end
+		end,
+		UpdateButton = function(id)
+			world.labelRefreshes[#world.labelRefreshes + 1] = id
+			local object = world.objects[id]
+			world.renderedLabel = world.labelPreferences[id].ShowLabelText and (object.label .. ": ") or ""
+		end,
+	} }
+end
+
+describe("Titan Drinks label visibility", function()
+	it("enables a hidden legacy label after Titan finishes entering world, even with active overlays", function()
+		local world = setup()
+		titanLabelPreferences(world, false)
+		world:event("PLAYER_LOGIN")
+		assert.equals(0, #world.labelWrites)
+		assert.is_nil(world.env.DoctorsTitanExtensionsCharacterDB.drinksLabelShown)
+		world:event("PLAYER_ENTERING_WORLD")
+		world.env.Titan_G.InitializedPEW, world.labelRegistered = true, true
+		world:tick(0)
+		assert.is_true(world.labelPreferences.ForeverMacroManagerWater.ShowLabelText)
+		assert.same({ { "ForeverMacroManagerWater", "ShowLabelText", true } }, world.labelWrites)
+		assert.same({ "ForeverMacroManagerWater" }, world.labelRefreshes)
+		assert.equals("Drinks: ", world.renderedLabel)
+		assert.is_true(world.env.DoctorsTitanExtensionsCharacterDB.drinksLabelShown)
+		assert.is_false(world.labelPreferences.ForeverMacroManagerWater.ShowIcon)
+		assert.is_true(world.labelPreferences.ForeverMacroManagerWater.DisplayOnRightSide)
+		assert.is_false(world.labelPreferences.ForeverMacroManagerFood.ShowLabelText)
+		assert.is_false(world.labelPreferences.ForeverMacroManagerBandage.ShowLabelText)
+		world:click("water")
+		assert.equals("item:159", world.used)
+	end)
+
+	it("keeps a fresh visible label and preserves a later user hide across reload", function()
+		local world = setup()
+		titanLabelPreferences(world, true)
+		world.env.Titan_G.InitializedPEW, world.labelRegistered = true, true
+		world:event("PLAYER_ENTERING_WORLD")
+		assert.equals("Drinks: ", world.renderedLabel)
+		assert.equals(0, #world.labelWrites)
+		local character = world.env.DoctorsTitanExtensionsCharacterDB
+		assert.is_true(character.drinksLabelShown)
+		world.labelPreferences.ForeverMacroManagerWater.ShowLabelText = false
+		world:event("PLAYER_ENTERING_WORLD")
+		world:event("PLAYER_REGEN_ENABLED")
+		world:tick()
+		assert.is_false(world.labelPreferences.ForeverMacroManagerWater.ShowLabelText)
+		assert.equals(0, #world.labelWrites)
+		assert.equals(1, #world.labelRefreshes)
+		local reloaded = setup()
+		titanLabelPreferences(reloaded, false, character)
+		reloaded.env.Titan_G.InitializedPEW, reloaded.labelRegistered = true, true
+		reloaded:event("PLAYER_ENTERING_WORLD")
+		reloaded:tick()
+		assert.is_false(reloaded.labelPreferences.ForeverMacroManagerWater.ShowLabelText)
+		assert.equals(0, #reloaded.labelWrites)
+		assert.equals(0, #reloaded.labelRefreshes)
+	end)
+
+	it("leaves no success marker or ongoing discovery when Titan is absent", function()
+		local world = setup(false)
+		world.namespace.Ready = true
+		world.env.DoctorsTitanExtensionsCharacterDB = {}
+		world:event("PLAYER_ENTERING_WORLD")
+		world:tick(0)
+		local snapshots = world.snapshots
+		for _ = 1, 5 do world:tick(10) end
+		assert.is_nil(world.env.DoctorsTitanExtensionsCharacterDB.drinksLabelShown)
+		assert.is_nil(world.titanEvents.scripts.OnUpdate)
+		assert.is_nil(world.timers)
+		assert.equals(snapshots, world.snapshots)
+		assert.equals("Drinks", world:object("water").label)
+	end)
+
+	it("waits for addon data, Titan registration and profile settings before recording success", function()
+		local world = setup()
+		titanLabelPreferences(world, false)
+		world.env.Titan_G.InitializedPEW = true
+		world:event("PLAYER_ENTERING_WORLD")
+		world:tick()
+		assert.equals(0, #world.labelWrites)
+		world.labelRegistered, world.namespace.Ready = true, false
+		world:event("PLAYER_ENTERING_WORLD")
+		world:tick()
+		assert.equals(0, #world.labelWrites)
+		world.namespace.Ready, world.labelPreferences = true, nil
+		world:event("PLAYER_ENTERING_WORLD")
+		world:tick()
+		assert.equals(0, #world.labelWrites)
+		assert.is_nil(world.env.DoctorsTitanExtensionsCharacterDB.drinksLabelShown)
+		world.labelPreferences = { ForeverMacroManagerWater = { ShowLabelText = false } }
+		world:event("PLAYER_ENTERING_WORLD")
+		assert.is_true(world.labelPreferences.ForeverMacroManagerWater.ShowLabelText)
+		assert.is_true(world.env.DoctorsTitanExtensionsCharacterDB.drinksLabelShown)
+	end)
+
+	it("does not claim success when Titan's setter cannot persist the preference", function()
+		local world = setup()
+		titanLabelPreferences(world, false)
+		world.env.Titan_G.InitializedPEW, world.labelRegistered = true, true
+		world.env.Titan_G.plugins.SetVar = function() end
+		world:event("PLAYER_ENTERING_WORLD")
+		world:tick()
+		assert.is_false(world.labelPreferences.ForeverMacroManagerWater.ShowLabelText)
+		assert.equals(0, #world.labelRefreshes)
+		assert.is_nil(world.env.DoctorsTitanExtensionsCharacterDB.drinksLabelShown)
+	end)
+end)
+
 describe("Titan consumable startup icons", function()
 	it("uses the short Drinks label while retaining water tooltip branding and other entry labels", function()
 		local world = setup()

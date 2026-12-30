@@ -270,6 +270,27 @@ local function hasFrames()
 	return false
 end
 
+local function showDrinksLabel()
+	local db = DoctorsTitanExtensionsCharacterDB
+	if not ns.Ready or type(db) ~= "table" then return end
+	if db.drinksLabelShown then return true end
+	local plugins = Titan_G and Titan_G.plugins
+	local id = entries[2].name
+	if InCombatLockdown() or not Titan_G or not Titan_G.InitializedPEW or type(plugins) ~= "table"
+		or type(plugins.IsRegistered) ~= "function" or not plugins.IsRegistered(id)
+		or type(plugins.GetVar) ~= "function" or type(plugins.SetVar) ~= "function"
+		or type(plugins.UpdateButton) ~= "function" then return end
+	-- Titan's setter silently does nothing until this profile's plugin settings exist.
+	local shown = plugins.GetVar(id, "ShowLabelText")
+	if shown == nil then return end
+	if shown ~= true then plugins.SetVar(id, "ShowLabelText", true) end
+	if plugins.GetVar(id, "ShowLabelText") ~= true then return end
+	plugins.UpdateButton(id)
+	-- Apply once per character; later Titan label toggles remain user-owned.
+	db.drinksLabelShown = true
+	return true
+end
+
 local function sync()
 	local combat = InCombatLockdown()
 	local active = (not combat and hasFrames())
@@ -330,6 +351,7 @@ end
 
 local function discover()
 	discoveryQueued = false
+	showDrinksLabel()
 	sync()
 end
 
@@ -349,9 +371,10 @@ for _, event in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD"
 	"PLAYER_REGEN_DISABLED" }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event)
 	register()
+	local labelReady = showDrinksLabel()
 	sync()
 	-- Titan creates existing broker frames in its login handler, which may run after ours.
-	if not tracking and not discoveryQueued and not InCombatLockdown()
+	if (not tracking or not labelReady) and not discoveryQueued and not InCombatLockdown()
 		and (entries[1].object or entries[2].object or entries[3].object)
 		and (event == "ADDON_LOADED" or event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD") then
 		discoveryQueued = true
