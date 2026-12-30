@@ -132,8 +132,7 @@ end
 
 local function scan(bags, actionable)
 	local counts, choices, discovered = {}, {}, {}
-	for id in pairs(config.tracked) do counts[id] = 0 end
-	for id in pairs(config.discovered) do counts[id] = 0 end
+	for id in pairs(ns.RAID_CONSUMABLES) do counts[id] = 0 end
 	for _, bag in ipairs(bags) do
 		if not integer(bag) then error("Container identity unavailable.") end
 		local slots = C_Container.GetContainerNumSlots(bag)
@@ -319,50 +318,6 @@ local function itemName(id)
 end
 ns.RaidConsumableItemName = itemName
 
-function ns.AddRaidConsumableTooltip(tip)
-	local state = ns.RaidConsumableSnapshot()
-	tip:AddLine("Doctor's Raid Consumables", 1, 1, 1)
-	if not state then tip:AddLine("Unavailable"); return end
-	local summary = state.total == 0 and "No buff consumables selected"
-		or state.unknown > 0 and "Aura unavailable / restricted; percentage unknown"
-		or state.percent .. "% buffed (" .. state.active .. "/" .. state.total .. " goals)"
-	tip:AddLine((state.enabled and "" or "Off — ") .. summary, 1, 1, 1, true)
-	tip:AddLine("Bags: " .. (state.bagFresh and "current" or "cached / unread; not actionable")
-		.. (state.bagsAt and ("; last read " .. state.bagsAt) or ""), 1, 1, 1, true)
-	tip:AddLine("Character bank: " .. (state.bankFresh and "current"
-		or state.bankAt and "cached; closed or incomplete" or "unread / unknown")
-		.. (state.bankAt and ("; last read " .. state.bankAt) or ""), 1, 1, 1, true)
-	for _, group in ipairs(ns.RAID_CONSUMABLE_GROUPS) do
-		local ids = {}
-		for id in pairs(state.tracked) do
-			if ns.RAID_CONSUMABLES[id].group == group.key then ids[#ids + 1] = id end
-		end
-		table.sort(ids)
-		if #ids > 0 then
-			tip:AddLine(group.label, 1, 0.82, 0)
-			for _, id in ipairs(ids) do
-				local bags, bank = state.bags[id], state.bank[id]
-				local total = bags ~= nil and bank ~= nil and bags + bank or "?"
-				tip:AddLine(itemName(id) .. ": bags " .. (bags or "?") .. " / bank " .. (bank or "?")
-					.. " / total " .. total, 1, 1, 1, true)
-				local note = state.inventoryOnly[id] or ns.RAID_CONSUMABLES[id].note
-				if note then tip:AddLine(note, 1, 1, 1, true) end
-			end
-		end
-	end
-	for _, goal in ipairs(state.goals) do
-		local names = {}
-		for _, id in ipairs(goal.ids) do names[#names + 1] = itemName(id) end
-		tip:AddLine(goal.key .. ": " .. table.concat(names, " OR ") .. " — " .. goal.status, 1, 1, 1, true)
-	end
-	tip:AddLine("Left-click: one missing goal from usable bags, outside combat. Flasks always require confirmation.",
-		1, 1, 1, true)
-	tip:AddLine("Choice order: usable checked non-flasks before flasks, then lowest item ID within each slot.",
-		1, 1, 1, true)
-	tip:AddLine("Right-click: Raid Consumables settings tab, with curated checklist + retained discoveries. Overlapping elixirs are inventory only.",
-		1, 1, 1, true)
-end
-
 function ns.RaidConsumableVisibleIDs()
 	if not ns.InitializeRaidConsumables() then return {} end
 	local ids = {}
@@ -378,6 +333,196 @@ local function findPreset(key)
 		if preset.key == key then return preset end
 	end
 end
+
+local function currentPreset()
+	if not UnitClass then return end
+	local ok, _, class = pcall(UnitClass, "player")
+	if not ok or not public(class) or type(class) ~= "string" then return end
+	local api = C_SpecializationInfo
+	if api and api.GetSpecialization and api.GetSpecializationInfo then
+		local read, index = pcall(api.GetSpecialization)
+		if read and integer(index) and index > 0 then
+			local info, _, name, _, _, role = pcall(api.GetSpecializationInfo, index)
+			if info and public(name) and type(name) == "string" and public(role) then
+				for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
+					if preset.class == class and (preset.spec == name
+						or class == "DRUID" and name == "Feral" and
+						(role == "TANK" and preset.spec == "Feral (Tank)"
+							or role == "DAMAGER" and preset.spec == "Feral (Cat)")) then
+						return preset, class .. " / " .. preset.spec
+					end
+				end
+				-- The talent spec alone cannot identify a Destruction build's damage school.
+				if class == "WARLOCK" and name == "Destruction" then
+					local saved = findPreset(config.preset)
+					if saved and saved.class == class and saved.spec:match("^Destruction ") then
+						return saved, class .. " / " .. saved.spec .. " (saved school)"
+					end
+					local shadow, fire = findPreset("WARLOCK:Destruction (Shadow)"),
+						findPreset("WARLOCK:Destruction (Fire)")
+					local shared, optional, seen = {}, {}, {}
+					for _, id in ipairs(fire.core) do shared[id] = true end
+					local result = { core = {}, optional = optional, situational = fire.situational }
+					for _, id in ipairs(shadow.core) do
+						if shared[id] then result.core[#result.core + 1] = id
+						else optional[#optional + 1], seen[id] = id, true end
+					end
+					for _, list in ipairs({ shadow.optional, fire.optional }) do
+						for _, id in ipairs(list) do
+							if not seen[id] then optional[#optional + 1], seen[id] = id, true end
+						end
+					end
+					return result, "WARLOCK / Destruction (school options)"
+				end
+				return nil, class .. " / " .. name .. " (no matching profile)"
+			end
+		end
+	end
+	local saved = findPreset(config.preset)
+	if saved and saved.class == class then return saved, "Saved profile: " .. class .. " / " .. saved.spec end
+	return nil, class .. " / spec unread — choose a profile in settings"
+end
+
+local priorities = { flask = 1, elixir = 2, food = 3, alcohol = 4,
+	potion = 5, rune = 6, utility = 7, weapon = 8 }
+local function canonical(id)
+	return ns.RAID_CONSUMABLES[id].equivalent or id
+end
+
+function ns.RaidConsumableReadiness()
+	local state = ns.RaidConsumableSnapshot()
+	if not state then return end
+	local preset, profile = currentPreset()
+	local tiers, order, rows = {}, {}, {}
+	if preset then
+		local rank = 0
+		for _, tier in ipairs({ "core", "optional", "situational" }) do
+			for _, id in ipairs(preset[tier]) do
+				id = canonical(id)
+				if not tiers[id] then
+					rank = rank + 1
+					tiers[id], order[id] = tier, rank
+				end
+			end
+		end
+	end
+	for id in pairs(state.tracked) do
+		local base = canonical(id)
+		if not tiers[base] then tiers[base] = "selected" end
+	end
+	for id, tier in pairs(tiers) do
+		local row = { id = id, name = itemName(id), tier = tier, order = order[id] or math.huge,
+			group = ns.RAID_CONSUMABLES[id].group, bags = 0, bank = 0 }
+		-- Aggregate only explicitly verified physical copies, never all items sharing an aura.
+		for copy in pairs(ns.RAID_CONSUMABLES) do
+			if canonical(copy) == id then
+				for _, location in ipairs({ "bags", "bank" }) do
+					local count = state[location][copy]
+					if count == nil then row[location] = nil
+					elseif row[location] ~= nil then row[location] = row[location] + count end
+				end
+			end
+		end
+		row.stock = row.bags == nil and "unknown" or row.bags > 0 and "stocked"
+			or row.bank == nil and "bank unknown" or row.bank > 0 and "bank only" or "missing"
+		rows[#rows + 1] = row
+	end
+	table.sort(rows, function(a, b)
+		if priorities[a.group] ~= priorities[b.group] then return priorities[a.group] < priorities[b.group] end
+		if a.order ~= b.order then return a.order < b.order end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.id < b.id
+	end)
+	return { state = state, profile = profile or "Class / spec unread — choose a profile in settings", rows = rows }
+end
+
+local hoverTip
+local function age(at)
+	if not public(at) or type(at) ~= "number" or at ~= at or math.abs(at) == math.huge then
+		return "age unknown"
+	end
+	local seconds = math.max(0, time() - at)
+	if seconds < 60 then return "just now" end
+	if seconds < 3600 then return math.floor(seconds / 60) .. "m ago" end
+	if seconds < 86400 then return math.floor(seconds / 3600) .. "h ago" end
+	return math.floor(seconds / 86400) .. "d ago"
+end
+
+local function columnRow(tip, label, bags, bank, color)
+	tip:AddDoubleLine(label, bank, color[1], color[2], color[3], color[1], color[2], color[3])
+	local line = tip:NumLines()
+	local left, right = tip:GetLeftLine(line), tip:GetRightLine(line)
+	left:SetWordWrap(false)
+	right:SetJustifyH("RIGHT")
+	local cell = tip.raidReadinessCells[line]
+	if not cell then
+		cell = tip:CreateFontString(nil, "ARTWORK", "GameTooltipText")
+		tip.raidReadinessCells[line] = cell
+	end
+	cell:ClearAllPoints()
+	cell:SetPoint("RIGHT", right, "RIGHT", -76, 0)
+	cell:SetWidth(60)
+	cell:SetJustifyH("RIGHT")
+	cell:SetWordWrap(false)
+	cell:SetTextColor(unpack(color))
+	cell:SetText(bags)
+	cell:Show()
+	tip.raidReadinessWidth = math.max(tip.raidReadinessWidth, left:GetStringWidth() + 164)
+	tip:SetMinimumWidth(tip.raidReadinessWidth)
+end
+
+function ns.AddRaidConsumableTooltip(tip)
+	if not tip.raidReadinessCells then
+		tip.raidReadinessCells = {}
+		local function cleanup()
+			if not tip.raidReadinessActive then return end
+			for _, cell in pairs(tip.raidReadinessCells) do cell:Hide() end
+			tip:SetMinimumWidth(0)
+			tip.raidReadinessActive = nil
+			if hoverTip == tip then hoverTip = nil end
+		end
+		tip:HookScript("OnTooltipCleared", cleanup)
+		tip:HookScript("OnHide", cleanup)
+	end
+	tip:ClearLines()
+	tip.raidReadinessActive = true
+	tip.raidReadinessWidth = 420
+	tip:AddLine("Doctor's Raid Consumables", 1, 1, 1)
+	local model = ns.RaidConsumableReadiness()
+	if not model then tip:AddLine("Unavailable"); return end
+	local state = model.state
+	local summary = not state.enabled and "Off — stock only" or state.total == 0 and "No automatic goals"
+		or state.unknown > 0 and "Aura unknown" or state.percent .. "% buffed"
+	tip:AddLine(summary .. " | " .. model.profile, 1, 1, 1)
+	columnRow(tip, "Item", "Bags", "Bank", { 1, 0.82, 0 })
+	local function count(value, fresh)
+		return value == nil and "?" or (fresh and "" or "~") .. value
+	end
+	for _, row in ipairs(model.rows) do
+		local suffix = row.tier == "core" and "" or " [" .. row.tier .. "]"
+		local color = { 1, 1, 1 }
+		if row.stock ~= "stocked" then
+			suffix = suffix .. " [" .. row.stock .. "]"
+			color = row.stock == "missing" and { 1, 0.35, 0.35 } or { 1, 0.82, 0.3 }
+		end
+		columnRow(tip, row.name .. suffix, count(row.bags, state.bagFresh),
+			count(row.bank, state.bankFresh), color)
+	end
+	tip:AddLine("~ cached; ? unknown. Bags: " .. (state.bagFresh and "current" or "cached / unread"), 0.8, 0.8, 0.8)
+	tip:AddLine("Bank: " .. (state.bankFresh and "current"
+		or state.bankAt and "cached " .. age(state.bankAt) .. " — open bank to refresh"
+		or "unread — open character bank to refresh"), 0.8, 0.8, 0.8)
+	tip:AddLine("Role baseline; situational = encounter choice. Right-click: settings.", 0.8, 0.8, 0.8)
+	hoverTip = tip
+end
+
+ns.WatchRaidConsumables(function()
+	local tip = hoverTip
+	if tip and tip:IsShown() then
+		ns.AddRaidConsumableTooltip(tip)
+		tip:Show()
+	end
+end)
 
 function ns.ConfirmRaidConsumablePreset(accepted)
 	local pending = presetPending
@@ -459,7 +604,7 @@ for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DE
 	"BAG_UPDATE_COOLDOWN", "ITEM_LOCK_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
 	"PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "UNIT_AURA",
 	"BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
-	"BAG_CONTAINER_UPDATE" }) do events:RegisterEvent(event) end
+	"BAG_CONTAINER_UPDATE", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, unit)
 	if event == "PLAYER_REGEN_DISABLED" then ns.ConfirmRaidConsumablePreset(false) end
 	if event == "UNIT_AURA" and (not public(unit) or unit ~= "player") then return end

@@ -33,7 +33,7 @@ in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
 - Equivalent items with the same verified granted aura satisfy **one** goal.
   When a slot is missing, currently usable checked carried non-flasks are chosen
   before flasks, then the lowest item ID within that preference. No unchecked
-  item is enabled or consumed. The tooltip states this choice order.
+  item is enabled or consumed. Hover priority does not change this click order.
 - Potions, runes, utility, weapon items, Juju, Dragonbreath Chili, Wicked Smoothie
   and unverified/class-buff-overlapping effects are **inventory-only**.
   Weapon-slot enchant identities/application are not verified; there are no
@@ -114,11 +114,36 @@ alternative is active. Unknown auras disable consumption. Permanent readable
 auras count as active when every selected alternative is readable.
 Expiry is checked against the native expiration time, not a local timer.
 
-Hover lists each tracked item by group with **bags / character bank / total**.
-Unknown counts and incomplete totals are `?`. Counts reflect quantities,
-not usability. Cache timestamps are Unix seconds of the last successful read.
-Bags update on inventory, lock, cooldown, item-data and level events. Cached
-bags remain informational if a read fails or combat prevents a refresh.
+Hover is a stock check, including while **off** or with no checked items.
+It uses the current class/spec's existing core, optional and situational
+recommendations, not the whole catalog. It does not check items, apply a preset,
+enable consumption or change the percentage. Native specialization names
+select the profile; Feral uses the native tank/damage role. Unread specialization
+can use an explicitly saved same-class profile, labeled **Saved profile**;
+otherwise only retained selections appear. Destruction shows school options
+unless an explicit matching school profile was saved.
+
+Each consumable has **one line** under **Item / Bags / Bank**. Priority is
+flasks, elixirs, food, alcohol, potions, runes, utility, then weapon oils/stones.
+Within a category, the preset's core/optional/situational order wins, followed
+by stable item name and ID. This is a role baseline, not a claim that expensive
+flasks are universally optimal; situational choices are labeled.
+Explicitly selected supported extras are retained as **selected**, not new
+recommendations, including legacy inventory-only selections. The existing
+model accepts those selections; hover does not invent class restrictions or
+infer incompatibility from another role's recommendation list.
+Verified account-bound copies share one row and their physical stacks are
+summed once. Other foods sharing an aura are not combined into one stock count.
+
+**Missing** means zero bags and zero bank; **bank only** means zero bags with
+known bank stock. **Bank unknown** and **unknown** remain distinct, with text
+as well as highlighting. `?` means unread; `~` means cached, not current.
+One bank footer shows human-readable age and asks you to open the character
+bank to refresh. No shopping quantity or minimum-stock threshold is assumed.
+Counts reflect quantities, not usability. Bags update on inventory, lock,
+cooldown, item-data and level events even while off; an open hover updates too.
+Cached bags remain informational if a read fails or combat prevents a refresh.
+Old missing cache entries remain unknown until a complete successful scan.
 
 Bank refresh requires `BANKFRAME_OPENED`, `C_Bank.CanUseBank(Character)` and
 complete purchased character-bank tab metadata with loaded slots. It uses
@@ -237,7 +262,10 @@ integrated candidate. Then:
    unknown loot is absent. Check retained legacy selections can be unchecked.
 2. Confirm 0%, partial percentage and 100% with actual aura gains/expiry.
 3. Confirm bank-only goals count but cannot consume; open/close/reload the bank
-   and inspect cached/unread labels and quantities.
+   and inspect cached/unread labels and quantities. While off with no selections,
+   verify the current class/spec stock rows still appear, one line per item.
+   Check Item/Bags/Bank alignment, zero-stock text, no wrapping/overlap and
+   tooltip height at your UI scale; bag changes should refresh an open hover.
 4. Click a flask: no consumption until the separate confirmation click.
    Cancel, change counts/slot/settings, enter combat, and confirm nothing is spent.
 5. Verify each non-flask click spends at most one item; combat blocks all actions.
