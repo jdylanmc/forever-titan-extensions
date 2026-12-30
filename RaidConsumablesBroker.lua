@@ -198,7 +198,11 @@ local function register()
 		OnTooltipShow = ns.AddRaidConsumableTooltip,
 		OnClick = function(frame, mouse)
 			if mouse == "RightButton" then ns.ShowRaidConsumableMenu(frame)
-			elseif mouse == "LeftButton" then notice("Use the visible Titan secure target, outside combat.") end
+			elseif mouse == "LeftButton" then
+				local state = ns.RaidConsumableSnapshot(true)
+				notice(state and state.clickToUse and "Use the visible Titan secure target, outside combat."
+					or "Click-to-use is off. Readiness tracking is inventory-only.")
+			end
 		end,
 	})
 end

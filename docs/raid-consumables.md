@@ -6,6 +6,9 @@ owner exposes the checkbox through `ns.SetRaidConsumableClickToUse(bool)`; the
 saved character field and snapshot field are `clickToUse`. Turning it off
 immediately disarms the secure target and cancels pending flask confirmation.
 
+[Current-class raid reagents](raid-reagents.md) are additional inventory-only
+readiness rows, never buff goals or consumption actions.
+
 Independent Titan plugin **Doctor's Raid Consumables**, broker identity
 `DoctorsRaidConsumables`. Configure and enable directly in the **Raid Consumables**
 tab under `/dte`; off by default. Titan right-click opens this tab, not an item

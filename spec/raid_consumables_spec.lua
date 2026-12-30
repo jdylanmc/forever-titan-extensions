@@ -50,6 +50,7 @@ local function setup(saved, broker)
 	world:load("FoodBuffCatalog.lua")
 	world:load("RaidConsumableCatalog.lua")
 	world:load("RaidConsumablePresets.lua")
+	world:load("RaidReagentCatalog.lua")
 	world:load("RaidConsumables.lua")
 	ns.InitializeRaidConsumables()
 	if not broker then return world, ns end
@@ -856,6 +857,147 @@ describe("Raid Consumables read-only readiness hover", function()
 	end)
 end)
 
+describe("Current-class raid reagent inventory", function()
+	local function spells(world, class, known)
+		world.env.UnitClass = function() return class, class end
+		world.env.C_SpellBook = { IsSpellKnown = function(id) return known[id] == true end }
+	end
+
+	local function reagentIDs(ns)
+		local ids = {}
+		for _, row in ipairs(ns.RaidConsumableReadiness().rows) do
+			if row.group == "reagent" then ids[#ids + 1] = row.id end
+		end
+		table.sort(ids)
+		return ids
+	end
+
+	it("recommends Gift roots and only the highest known Rebirth seed for a Restoration druid", function()
+		local world, ns = setup()
+		spells(world, "DRUID", { [21849] = true, [21850] = true, [20484] = true, [20747] = true, [20748] = true })
+		specialization(world, "Restoration", "HEALER")
+		world:refresh()
+		assert.same({ 17026, 17038 }, reagentIDs(ns))
+		local rows = ns.RaidConsumableReadiness().rows
+		assert.equals("reagent", rows[#rows].group)
+		assert.equals("reagent", rows[#rows - 1].group)
+		assert.equals(0, rows[#rows].bags); assert.is_nil(rows[#rows].bank)
+		assert.is_nil(ns.InitializeRaidConsumables().tracked[17038])
+		spells(world, "DRUID", { [21849] = true, [20742] = true })
+		assert.same({ 17021, 17036 }, reagentIDs(ns))
+	end)
+
+	it("rechecks class and exact known spells without showing irrelevant or obsolete discovered items", function()
+		local world, ns = setup()
+		world:add(17034, 2); world:add(17020, 3)
+		spells(world, "DRUID", { [20748] = true })
+		world:refresh()
+		assert.same({ 17038 }, reagentIDs(ns))
+		local visible = {}
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do visible[id] = true end
+		assert.is_nil(visible[17034]); assert.is_nil(visible[17020])
+		ns.SetRaidConsumableTracked(17034, true)
+		spells(world, "MAGE", { [23028] = true })
+		assert.same({ 17020, 17034 }, reagentIDs(ns))
+		spells(world, "WARRIOR", {})
+		assert.same({ 17034 }, reagentIDs(ns))
+		ns.SetRaidConsumableTracked(17034, false)
+		spells(world, "HUNTER", {})
+		assert.same({}, reagentIDs(ns))
+	end)
+
+	it("fails unknown class or rank knowledge closed, preserving only explicit inventory selections", function()
+		local world, ns = setup()
+		spells(world, "DRUID", { [20747] = true })
+		world.env.C_SpellBook.IsSpellKnown = function(id)
+			if id == 20748 then return nil end
+			return id == 20747
+		end
+		assert.same({}, reagentIDs(ns))
+		assert.equals("Some known spells unknown", ns.RaidConsumableReadiness().reagentStatus)
+		world.env.C_SpellBook.IsSpellKnown = function() error("unread") end
+		assert.same({}, reagentIDs(ns))
+		world.secrets[true] = true
+		world.env.C_SpellBook.IsSpellKnown = function() return true end
+		assert.same({}, reagentIDs(ns))
+		world.secrets[true] = nil
+		world.env.C_SpellBook = nil
+		assert.same({}, reagentIDs(ns))
+		assert.equals("Known spells unknown", ns.RaidConsumableReadiness().reagentStatus)
+		ns.SetRaidConsumableTracked(17038, true)
+		world.env.UnitClass = function() error("unread") end
+		assert.same({ 17038 }, reagentIDs(ns))
+		assert.equals("Player class unknown", ns.RaidConsumableReadiness().reagentStatus)
+	end)
+
+	it("shares transactional bag/bank discovery and persistent cache without catalog selections", function()
+		local world, ns = setup()
+		spells(world, "DRUID", { [21850] = true, [20748] = true })
+		world:add(17038, 3); world:add(17026, 4, 6); world:add(17038, 17, 6)
+		world:refresh()
+		assert.is_nil(ns.RaidConsumableSnapshot().bank[17038])
+		world:event("BANKFRAME_OPENED"); world:tick()
+		local config = ns.InitializeRaidConsumables()
+		assert.equals(3, config.cache.bags[17038])
+		assert.equals(17, config.cache.bank[17038])
+		assert.is_true(config.discovered[17026]); assert.is_true(config.discovered[17038])
+		assert.same({}, config.tracked)
+		world:event("BANKFRAME_CLOSED"); world:tick()
+		local reopened, nextNS = setup(world.env.DoctorsTitanExtensionsCharacterDB)
+		spells(reopened, "DRUID", { [21850] = true, [20748] = true })
+		reopened.combat = true
+		local rows = nextNS.RaidConsumableReadiness().rows
+		assert.equals(3, rows[2].bags); assert.equals(17, rows[2].bank)
+		assert.is_false(nextNS.RaidConsumableSnapshot().bankFresh)
+	end)
+
+	it("uses native reagent icons and stack maximum with independent source colors and unknown totals", function()
+		local world, ns = setup()
+		spells(world, "DRUID", { [20748] = true })
+		world.stacks, world.cachedIcons = { [17038] = 20 }, { [17038] = 123456 }
+		world:add(17038, 4); world:add(17038, 16, 6); world:refresh()
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|T123456:16:16|t Item 17038", tip.lines[2].left)
+		assert.equals("|cffb3b3004|r (bank: ?) [total: ?]", tip.lines[2].right)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|T123456:16:16|t |cff00ff00Item 17038|r", tip.lines[2].left)
+		assert.equals("|cffb3b3004|r (bank: |cff80ff0016|r) [total: |cff00ff0020|r]", tip.lines[2].right)
+	end)
+
+	it("never changes goals, percentage, use choices or enabled state even for selected reagents", function()
+		local world, ns = setup()
+		spells(world, "DRUID", { [21850] = true, [20748] = true })
+		world:add(17038, 20); world:add(21151, 2)
+		world:goal("alcohol", 21151)
+		local before = world:refresh()
+		ns.SetRaidConsumableTracked(17038, true)
+		local after = world:refresh()
+		assert.equals(before.total, after.total); assert.equals(before.percent, after.percent)
+		assert.equals(21151, after.action.id); assert.is_true(after.enabled)
+		ns.SetRaidConsumableTracked(21151, false)
+		after = world:refresh()
+		assert.equals(0, after.total); assert.is_nil(after.percent); assert.is_nil(after.action)
+		assert.is_truthy(after.inventoryOnly[17038])
+	end)
+
+	it("maps verified buff, resurrection and utility records across other supported classes", function()
+		local world, ns = setup()
+		for _, sample in ipairs({
+			{ "PRIEST", { [21562] = true, [21564] = true, [27681] = true, [27683] = true }, { 17029 } },
+			{ "PALADIN", { [25916] = true, [25898] = true, [19752] = true }, { 17033, 21177 } },
+			{ "MAGE", { [23028] = true, [3561] = true, [10059] = true, [11416] = true }, { 17020, 17031, 17032 } },
+			{ "WARLOCK", { [698] = true, [20757] = true, [18540] = true }, { 6265, 16583 } },
+			{ "SHAMAN", { [20608] = true, [131] = true, [546] = true }, { 17030, 17057, 17058 } },
+			{ "ROGUE", { [2094] = true, [1856] = true, [1857] = true }, { 5140, 5530 } },
+		}) do
+			spells(world, sample[1], sample[2])
+			assert.same(sample[3], reagentIDs(ns))
+		end
+	end)
+end)
+
 describe("Raid Consumables secure click contract model (not native execution)", function()
 	it("defaults new and existing characters to read-only without disabling tracking", function()
 		for _, saved in ipairs({ {}, { raidConsumables = { enabled = true, tracked = { [21151] = true } } } }) do
@@ -892,6 +1034,25 @@ describe("Raid Consumables secure click contract model (not native execution)", 
 			assert.is_nil(world.uses)
 			assert.is_true(ns.RaidConsumableSnapshot().enabled)
 			assert.equals(1, ns.RaidConsumableSnapshot().total)
+		end
+	end)
+
+	it("persists explicit opt-in and revalidates the flag before item and confirmation dispatch", function()
+		for _, id in ipairs({ 21151, 13512 }) do
+			local saved = { raidConsumables = { enabled = true, clickToUse = true, tracked = { [id] = true } } }
+			local world, ns = setup(saved, true)
+			assert.is_true(ns.InitializeRaidConsumables().clickToUse)
+			world:add(id, 2); world:refresh()
+			if id == 13512 then world:click() end
+			ns.InitializeRaidConsumables().clickToUse = false
+			world:click(id == 13512 and "DoctorsRaidConsumablesConfirm" or nil)
+			assert.is_nil(world.uses)
+			assert.is_nil(world.named.DoctorsRaidConsumablesTitanClick.attributes.type1)
+			if id == 13512 then
+				assert.is_false(world.named.DoctorsRaidConsumablesConfirmation:IsVisible())
+			end
+			world:event("BAG_UPDATE_DELAYED"); world:tick()
+			assert.is_false(world.named.DoctorsRaidConsumablesTitanClick:IsVisible())
 		end
 	end)
 

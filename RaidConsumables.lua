@@ -87,7 +87,7 @@ local function selectedGoals()
 				end
 			end
 		end
-		if not item.goal or not item.aura then
+		if item.reagent or not item.goal or not item.aura then
 			inventoryOnly[id] = item.note or "Inventory only: aura unverified."
 		end
 	end
@@ -95,7 +95,7 @@ local function selectedGoals()
 		local ids = {}
 		for id in pairs(config.tracked) do
 			local item = ns.RAID_CONSUMABLES[id]
-			if item.goal == goal.key and item.aura then ids[#ids + 1] = id end
+			if not item.reagent and item.goal == goal.key and item.aura then ids[#ids + 1] = id end
 		end
 		table.sort(ids)
 		if #ids > 0 then goals[#goals + 1] = { key = goal.key, id = ids[1], ids = ids } end
@@ -105,7 +105,7 @@ local function selectedGoals()
 		local item = ns.RAID_CONSUMABLES[id]
 		if overlapping[id] then
 			inventoryOnly[id] = "Inventory only: overlapping elixir safety groups; stacking unverified. Uncheck alternatives."
-		elseif item.group == "elixir" and item.goal and item.aura then
+		elseif not item.reagent and item.group == "elixir" and item.goal and item.aura then
 			if not elixirs[item.goal] then elixirs[item.goal] = {}; keys[#keys + 1] = item.goal end
 			local ids = elixirs[item.goal]
 			ids[#ids + 1] = id
@@ -152,8 +152,9 @@ local function scan(bags, actionable)
 					error("Partial item data; previous cache retained.")
 				end
 				counts[id] = (counts[id] or 0) + info.stackCount
-				if actionable then discovered[id] = true end
-				if actionable and config.tracked[id] and info.stackCount > 0 and public(info.isLocked) and info.isLocked == false
+				if actionable or ns.RAID_CONSUMABLES[id].reagent then discovered[id] = true end
+				if actionable and not ns.RAID_CONSUMABLES[id].reagent and config.tracked[id]
+					and info.stackCount > 0 and public(info.isLocked) and info.isLocked == false
 					and loadedUsable(id) and not choices[id] then
 					local start, duration, enabled = C_Container.GetContainerItemCooldown(bag, slot)
 					local now = GetTime()
@@ -242,8 +243,11 @@ function ns.RefreshRaidConsumables(silent)
 			end
 		end
 		if bankOpen then
-			local ok, counts = pcall(function() return scan(bankBags(), false) end)
-			if ok then cache.bank, cache.bankAt, bankFresh = counts, time(), true end
+			local ok, counts, _, discovered = pcall(function() return scan(bankBags(), false) end)
+			if ok then
+				cache.bank, cache.bankAt, bankFresh = counts, time(), true
+				for id in pairs(discovered) do config.discovered[id] = true end
+			end
 		end
 	end
 	refreshAuras()
@@ -328,9 +332,11 @@ ns.RaidConsumableItemName = itemName
 
 function ns.RaidConsumableVisibleIDs()
 	if not ns.InitializeRaidConsumables() then return {} end
+	local reagents = ns.CurrentRaidReagents and ns.CurrentRaidReagents() or {}
 	local ids = {}
 	for id, item in pairs(ns.RAID_CONSUMABLES) do
-		if item.curated or config.discovered[id] or config.tracked[id] then ids[#ids + 1] = id end
+		if config.tracked[id] or item.reagent and reagents[id]
+			or not item.reagent and (item.curated or config.discovered[id]) then ids[#ids + 1] = id end
 	end
 	table.sort(ids)
 	return ids
@@ -416,7 +422,7 @@ function ns.RaidConsumableReadiness()
 	end
 	for id in pairs(state.tracked) do
 		local base = canonical(id)
-		if not tiers[base] then tiers[base] = "selected" end
+		if not ns.RAID_CONSUMABLES[id].reagent and not tiers[base] then tiers[base] = "selected" end
 	end
 	for id, tier in pairs(tiers) do
 		local row = { id = id, name = itemName(id), tier = tier, order = order[id] or math.huge,
@@ -441,7 +447,26 @@ function ns.RaidConsumableReadiness()
 		if a.name ~= b.name then return a.name < b.name end
 		return a.id < b.id
 	end)
-	return { state = state, profile = profile or "Class / spec unread — choose a profile in settings", rows = rows }
+	local reagents, reagentStatus = {}, "Reagent catalogue unavailable"
+	if ns.CurrentRaidReagents then reagents, reagentStatus = ns.CurrentRaidReagents() end
+	for id in pairs(state.tracked) do
+		if ns.RAID_CONSUMABLES[id].reagent then reagents[id] = true end
+	end
+	local reagentRows = {}
+	for id in pairs(reagents) do
+		local bags, bank = state.bags[id], state.bank[id]
+		reagentRows[#reagentRows + 1] = { id = id, name = itemName(id), group = "reagent",
+			tier = state.tracked[id] and "selected" or "recommended", bags = bags, bank = bank,
+			stock = bags == nil and "unknown" or bags > 0 and "stocked"
+				or bank == nil and "bank unknown" or bank > 0 and "bank only" or "missing" }
+	end
+	table.sort(reagentRows, function(a, b)
+		if a.name ~= b.name then return a.name < b.name end
+		return a.id < b.id
+	end)
+	for _, row in ipairs(reagentRows) do rows[#rows + 1] = row end
+	return { state = state, profile = profile or "Class / spec unread — choose a profile in settings",
+		rows = rows, reagentStatus = reagentStatus }
 end
 
 local function tooltipItemData(id)
@@ -590,7 +615,8 @@ for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DE
 	"BAG_UPDATE_COOLDOWN", "ITEM_LOCK_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
 	"PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "UNIT_AURA",
 	"BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
-	"BAG_CONTAINER_UPDATE", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do events:RegisterEvent(event) end
+	"BAG_CONTAINER_UPDATE", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
+	"SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB" }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, unit)
 	if event == "PLAYER_REGEN_DISABLED" then ns.ConfirmRaidConsumablePreset(false) end
 	if event == "UNIT_AURA" and (not public(unit) or unit ~= "player") then return end
