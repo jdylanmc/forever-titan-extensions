@@ -437,47 +437,11 @@ function ns.RaidConsumableReadiness()
 end
 
 local hoverTip
-local function age(at)
-	if not public(at) or type(at) ~= "number" or at ~= at or math.abs(at) == math.huge then
-		return "age unknown"
-	end
-	local seconds = math.max(0, time() - at)
-	if seconds < 60 then return "just now" end
-	if seconds < 3600 then return math.floor(seconds / 60) .. "m ago" end
-	if seconds < 86400 then return math.floor(seconds / 3600) .. "h ago" end
-	return math.floor(seconds / 86400) .. "d ago"
-end
-
-local function columnRow(tip, label, bags, bank, color)
-	tip:AddDoubleLine(label, bank, color[1], color[2], color[3], color[1], color[2], color[3])
-	local line = tip:NumLines()
-	local left, right = tip:GetLeftLine(line), tip:GetRightLine(line)
-	left:SetWordWrap(false)
-	right:SetJustifyH("RIGHT")
-	local cell = tip.raidReadinessCells[line]
-	if not cell then
-		cell = tip:CreateFontString(nil, "ARTWORK", "GameTooltipText")
-		tip.raidReadinessCells[line] = cell
-	end
-	cell:ClearAllPoints()
-	cell:SetPoint("RIGHT", right, "RIGHT", -76, 0)
-	cell:SetWidth(60)
-	cell:SetJustifyH("RIGHT")
-	cell:SetWordWrap(false)
-	cell:SetTextColor(unpack(color))
-	cell:SetText(bags)
-	cell:Show()
-	tip.raidReadinessWidth = math.max(tip.raidReadinessWidth, left:GetStringWidth() + 164)
-	tip:SetMinimumWidth(tip.raidReadinessWidth)
-end
-
 function ns.AddRaidConsumableTooltip(tip)
-	if not tip.raidReadinessCells then
-		tip.raidReadinessCells = {}
+	if not tip.raidReadinessHooks then
+		tip.raidReadinessHooks = true
 		local function cleanup()
 			if not tip.raidReadinessActive then return end
-			for _, cell in pairs(tip.raidReadinessCells) do cell:Hide() end
-			tip:SetMinimumWidth(0)
 			tip.raidReadinessActive = nil
 			if hoverTip == tip then hoverTip = nil end
 		end
@@ -486,33 +450,23 @@ function ns.AddRaidConsumableTooltip(tip)
 	end
 	tip:ClearLines()
 	tip.raidReadinessActive = true
-	tip.raidReadinessWidth = 420
 	tip:AddLine("Doctor's Raid Consumables", 1, 1, 1)
 	local model = ns.RaidConsumableReadiness()
-	if not model then tip:AddLine("Unavailable"); return end
-	local state = model.state
-	local summary = not state.enabled and "Off — stock only" or state.total == 0 and "No automatic goals"
-		or state.unknown > 0 and "Aura unknown" or state.percent .. "% buffed"
-	tip:AddLine(summary .. " | " .. model.profile, 1, 1, 1)
-	columnRow(tip, "Item", "Bags", "Bank", { 1, 0.82, 0 })
-	local function count(value, fresh)
-		return value == nil and "?" or (fresh and "" or "~") .. value
+	if not model then return end
+	local function count(value)
+		return value == nil and "?" or tostring(value)
 	end
 	for _, row in ipairs(model.rows) do
-		local suffix = row.tier == "core" and "" or " [" .. row.tier .. "]"
 		local color = { 1, 1, 1 }
 		if row.stock ~= "stocked" then
-			suffix = suffix .. " [" .. row.stock .. "]"
 			color = row.stock == "missing" and { 1, 0.35, 0.35 } or { 1, 0.82, 0.3 }
 		end
-		columnRow(tip, row.name .. suffix, count(row.bags, state.bagFresh),
-			count(row.bank, state.bankFresh), color)
+		tip:AddDoubleLine(row.name, count(row.bags) .. " (" .. count(row.bank) .. ")",
+			color[1], color[2], color[3], color[1], color[2], color[3])
+		local line = tip:NumLines()
+		tip:GetLeftLine(line):SetWordWrap(false)
+		tip:GetRightLine(line):SetJustifyH("RIGHT")
 	end
-	tip:AddLine("~ cached; ? unknown. Bags: " .. (state.bagFresh and "current" or "cached / unread"), 0.8, 0.8, 0.8)
-	tip:AddLine("Bank: " .. (state.bankFresh and "current"
-		or state.bankAt and "cached " .. age(state.bankAt) .. " — open bank to refresh"
-		or "unread — open character bank to refresh"), 0.8, 0.8, 0.8)
-	tip:AddLine("Role baseline; situational = encounter choice. Right-click: settings.", 0.8, 0.8, 0.8)
 	hoverTip = tip
 end
 

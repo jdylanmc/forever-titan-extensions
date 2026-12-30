@@ -119,27 +119,28 @@ It uses the current class/spec's existing core, optional and situational
 recommendations, not the whole catalog. It does not check items, apply a preset,
 enable consumption or change the percentage. Native specialization names
 select the profile; Feral uses the native tank/damage role. Unread specialization
-can use an explicitly saved same-class profile, labeled **Saved profile**;
+can use an explicitly saved same-class profile;
 otherwise only retained selections appear. Destruction shows school options
 unless an explicit matching school profile was saved.
 
-Each consumable has **one line** under **Item / Bags / Bank**. Priority is
+Hover shows only its title and **one line** per consumable: `Item name    X (y)`,
+where `X` is bags and `y` is bank. Native two-column rows align names and counts.
+No table headers, item tags, profile summary or footer appear. Priority is
 flasks, elixirs, food, alcohol, potions, runes, utility, then weapon oils/stones.
 Within a category, the preset's core/optional/situational order wins, followed
 by stable item name and ID. This is a role baseline, not a claim that expensive
-flasks are universally optimal; situational choices are labeled.
-Explicitly selected supported extras are retained as **selected**, not new
+flasks are universally optimal.
+Explicitly selected supported extras are retained, not new
 recommendations, including legacy inventory-only selections. The existing
 model accepts those selections; hover does not invent class restrictions or
 infer incompatibility from another role's recommendation list.
 Verified account-bound copies share one row and their physical stacks are
 summed once. Other foods sharing an aura are not combined into one stock count.
 
-**Missing** means zero bags and zero bank; **bank only** means zero bags with
-known bank stock. **Bank unknown** and **unknown** remain distinct, with text
-as well as highlighting. `?` means unread; `~` means cached, not current.
-One bank footer shows human-readable age and asks you to open the character
-bank to refresh. No shopping quantity or minimum-stock threshold is assumed.
+Known counts, including cached facts, appear as plain numbers without `~`.
+Unread counts remain `?`: an unread bank shows `X (?)`, not a false zero.
+Stock highlighting remains, without missing, bank-only or selection tags.
+No shopping quantity or minimum-stock threshold is assumed.
 Counts reflect quantities, not usability. Bags update on inventory, lock,
 cooldown, item-data and level events even while off; an open hover updates too.
 Cached bags remain informational if a read fails or combat prevents a refresh.
@@ -262,9 +263,9 @@ integrated candidate. Then:
    unknown loot is absent. Check retained legacy selections can be unchecked.
 2. Confirm 0%, partial percentage and 100% with actual aura gains/expiry.
 3. Confirm bank-only goals count but cannot consume; open/close/reload the bank
-   and inspect cached/unread labels and quantities. While off with no selections,
+   and inspect known quantities and `?` for unread counts. While off with no selections,
    verify the current class/spec stock rows still appear, one line per item.
-   Check Item/Bags/Bank alignment, zero-stock text, no wrapping/overlap and
+   Check `Item name    X (y)` alignment, zero counts, no tags/prose, no wrapping/overlap and
    tooltip height at your UI scale; bag changes should refresh an open hover.
 4. Click a flask: no consumption until the separate confirmation click.
    Cancel, change counts/slot/settings, enter combat, and confirm nothing is spent.

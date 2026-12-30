@@ -632,7 +632,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_false(model.state.enabled)
 	end)
 
-	it("renders one non-wrapping item row and aligned native counts with actionable text, human cache age and live off updates", function()
+	it("renders only a title and native item/count rows, with plain cached counts and live off updates", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
 		world.loading = true
@@ -640,49 +640,67 @@ describe("Raid Consumables read-only readiness hover", function()
 		world:refresh()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.matches("Off", tip.lines[2].left)
-		assert.equals("Item", tip.lines[3].left)
-		assert.equals("Bags", tip.raidReadinessCells[3].text)
-		assert.equals("Bank", tip.lines[3].right)
-		assert.matches("Flask of Distilled Wisdom %[bank unknown%]", tip.lines[4].left)
-		assert.equals("0", tip.raidReadinessCells[4].text); assert.equals("?", tip.lines[4].right)
+		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
+		assert.equals("Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("0 (?)", tip.lines[2].right)
 		world:event("BANKFRAME_OPENED"); world:tick()
-		assert.matches("%[bank only%]", tip.lines[4].left)
-		assert.equals("5", tip.lines[4].right)
-		assert.matches("%[missing%]", tip.lines[10].left)
+		assert.equals("Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("0 (5)", tip.lines[2].right)
+		assert.equals("0 (0)", tip.lines[8].right)
 		world:event("BANKFRAME_CLOSED"); world:tick()
 		world.now = 7200
 		world:add(13511, 2)
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2", tip.raidReadinessCells[4].text); assert.equals("~5", tip.lines[4].right)
-		assert.is_nil(tip.lines[4].left:match("%[bank only%]"))
+		assert.equals("2 (5)", tip.lines[2].right)
 		local model = ns.RaidConsumableReadiness()
-		assert.equals(#model.rows + 6, #tip.lines)
+		assert.equals(#model.rows + 1, #tip.lines)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals(#model.rows + 6, #tip.lines)
-		assert.matches("cached 2h ago", tip.lines[#tip.lines - 1].left)
-		for index = 3, #model.rows + 3 do
+		assert.equals(#model.rows + 1, #tip.lines)
+		for index = 2, #tip.lines do
 			local left, right = world.env[tip.name .. "TextLeft" .. index], world.env[tip.name .. "TextRight" .. index]
 			assert.is_false(left.wrap); assert.equals("RIGHT", right.align)
-			local cell = tip.raidReadinessCells[index]
-			assert.equals(-76, cell.anchorX); assert.equals("RIGHT", cell.align)
-			assert.equals(60, cell:GetWidth()); assert.is_false(cell.wrap)
-			assert.is_true(tip.minimumWidth >= left:GetStringWidth() + 164)
+			assert.equals(model.rows[index - 1].name, tip.lines[index].left)
+			assert.matches("^%d+ %(%d+%)$", tip.lines[index].right)
 		end
 		for _, line in ipairs(tip.lines) do
-			assert.is_nil(line.left:match("180000")); assert.is_nil(line.left:match("\n"))
+			assert.is_nil(line.left:match("[%[%]\n]")); assert.is_nil(line.right:match("~"))
 		end
 		world.items[13511].count = nil
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("~2", tip.raidReadinessCells[4].text)
+		assert.equals("2 (5)", tip.lines[2].right)
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 		assert.same({}, ns.InitializeRaidConsumables().tracked)
 		tip:Hide()
-		for _, cell in pairs(tip.raidReadinessCells) do assert.is_false(cell:IsShown()) end
-		assert.equals(0, tip.minimumWidth)
+		world.items[13511].count = 7
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.equals("2 (5)", tip.lines[2].right)
 		tip.minimumWidth = 200
 		tip:Show(); tip:ClearLines(); tip:Hide()
 		assert.equals(200, tip.minimumWidth)
+	end)
+
+	it("shows retained selections without tags and leaves an unread spec or unavailable model title-only", function()
+		local world, ns = setup()
+		world.playerClassID = "ROGUE"
+		specialization(world, "Combat", "DAMAGER")
+		world:add(18253, 4)
+		ns.SetRaidConsumableTracked(18253, true)
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		local found
+		for index, row in ipairs(ns.RaidConsumableReadiness().rows) do
+			assert.equals(row.name, tip.lines[index + 1].left)
+			if row.id == 18253 then found = tip.lines[index + 1] end
+		end
+		assert.is_truthy(found); assert.equals("4 (?)", found.right)
+		world.env.C_SpecializationInfo.GetSpecialization = function() error("unread") end
+		ns.SetRaidConsumableTracked(18253, false)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals(1, #tip.lines)
+		ns.RaidConsumableReadiness = function() return nil end
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals(1, #tip.lines)
+		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
 	end)
 
 	it("does not manufacture absent counts from old partial caches or let readiness alter a checked action", function()
@@ -693,6 +711,10 @@ describe("Raid Consumables read-only readiness hover", function()
 		local model = ns.RaidConsumableReadiness()
 		assert.equals(3, model.rows[1].bags); assert.is_nil(model.rows[1].bank)
 		assert.is_nil(model.rows[2].bags); assert.equals("unknown", model.rows[2].stock)
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("3 (?)", tip.lines[2].right)
+		assert.equals("? (?)", tip.lines[3].right)
 		world.combat = false
 		world:add(21151, 2)
 		local before = world:refresh()
