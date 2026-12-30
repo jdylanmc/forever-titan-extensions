@@ -203,6 +203,63 @@ describe("Doctor's tabbed settings", function()
 		assert.is_true(scroll:GetVerticalScroll() > 24)
 	end)
 
+	it("keeps click-to-use unchecked and independent, delegates changes and watches model refreshes", function()
+		local world, ns, rows = setup(nil, {
+			raidConsumables = { enabled = true, clickToUse = false, tracked = { [13512] = true } },
+		})
+		select(rows, "Raid Consumables")
+		local control = world.named.DoctorsTitanExtensionsRaidConsumablesClickToUse
+		assert.is_true(control:IsVisible())
+		assert.is_false(control:GetChecked())
+		local config, calls = ns.InitializeRaidConsumables(), {}
+		ns.SetRaidConsumableClickToUse = function(value)
+			calls[#calls + 1] = value
+			config.clickToUse = value
+			ns.RefreshRaidConsumables()
+			return true
+		end
+		ns.RefreshRaidConsumables()
+		assert.is_true(control:IsEnabled())
+		control:Click()
+		assert.same({ true }, calls)
+		assert.is_true(config.clickToUse)
+		assert.is_true(config.enabled)
+		assert.same({ [13512] = true }, config.tracked)
+		ns.SetRaidConsumableEnabled(false)
+		assert.is_true(control:GetChecked())
+		control:Click()
+		assert.same({ true, false }, calls)
+		assert.is_false(config.enabled)
+		assert.is_false(config.clickToUse)
+		config.clickToUse = true
+		ns.RefreshRaidConsumables()
+		assert.is_true(control:GetChecked())
+		config.clickToUse = false
+		ns.RefreshRaidConsumables()
+		assert.is_false(control:GetChecked())
+		ns.SetRaidConsumableClickToUse = function() return false end
+		control:Click()
+		assert.is_false(control:GetChecked())
+		ns.SetRaidConsumableClickToUse = function() error("Click-to-use setter failed") end
+		assert.has_error(function() control:Click() end, "Click-to-use setter failed")
+		assert.same({ [13512] = true }, config.tracked)
+		assert.equals(0, #world.chat)
+	end)
+
+	it("reports unavailable click-to-use without disabling inventory controls", function()
+		local world, ns, rows = setup()
+		select(rows, "Raid Consumables")
+		ns.SetRaidConsumableClickToUse = nil
+		ns.RefreshRaidConsumables()
+		local control = world.named.DoctorsTitanExtensionsRaidConsumablesClickToUse
+		assert.is_false(control:GetChecked())
+		assert.is_false(control:IsEnabled())
+		control:Fire("OnEnter")
+		assert.matches("unavailable", world.env.GameTooltip.text)
+		assert.is_true(world.named.DoctorsTitanExtensionsRaidConsumablesEnabled:IsEnabled())
+		assert.is_true(world.named.DoctorsTitanExtensionsRaidConsumable13512:IsEnabled())
+	end)
+
 	it("shows controls without bulk prose and keeps current ownership errors in collapsed diagnostics", function()
 		local world, ns, rows = setup()
 		for _, title in ipairs({ "General", "Best Water", "Best Food", "Best Bandage",

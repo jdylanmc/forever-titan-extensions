@@ -43,6 +43,12 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		function(self) ns.SetRaidConsumableEnabled(self:GetChecked() == true) end)
 	help(enabled.object, "Per character; off by default. Track checked items in bags and the cached character bank.")
 	items[#items + 1] = enabled
+	local clickToUse = checkbox("RaidConsumablesClickToUse", "Enable click-to-use", function(self)
+		ns.SetRaidConsumableClickToUse(self:GetChecked() == true)
+		panel:Refresh()
+	end)
+	clickToUse.object:SetMotionScriptsWhileDisabled(true)
+	items[#items + 1] = clickToUse
 	label("Class / spec recommendation")
 	local classControl = CreateFrame("DropdownButton", prefix .. "RaidConsumablesClass", panel, "WowStyle1DropdownTemplate")
 	classControl:SetSize(340, 26)
@@ -112,6 +118,13 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		local state = ns.RaidConsumableSnapshot()
 		enabled.object:SetChecked(state and state.enabled == true)
 		enabled.object:SetEnabled(not InCombatLockdown())
+		local config = ns.InitializeRaidConsumables()
+		local clickAvailable = type(ns.SetRaidConsumableClickToUse) == "function"
+		clickToUse.object:SetChecked(config and config.clickToUse == true)
+		clickToUse.object:SetEnabled(clickAvailable and not InCombatLockdown())
+		help(clickToUse.object, clickAvailable
+			and "Allow Titan clicks to consume tracked items. Inventory tracking is independent; flasks still require confirmation."
+			or "Click-to-use unavailable; inventory tracking remains available.")
 		classControl:OverrideText(selectedClass)
 		specControl:OverrideText(selectedPreset and selectedPreset.spec or "Select spec")
 		apply:SetEnabled(not InCombatLockdown())

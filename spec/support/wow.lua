@@ -334,6 +334,7 @@ function Wow.new()
 	function methods:SetBackdrop(value) self.backdrop = value end
 	function methods:SetClampedToScreen(value) self.clamped = value end
 	function methods:EnableMouse(value) self.mouse = value end
+	function methods:SetMotionScriptsWhileDisabled(value) self.motionScriptsWhileDisabled = value end
 	function methods:SetFrameStrata(value) self.frameStrata = value end
 	function methods:EnableMouseWheel(value) self.mouseWheel = value end
 	function methods:RegisterForDrag(...) self.dragButtons = { ... } end
