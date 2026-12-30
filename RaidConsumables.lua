@@ -403,6 +403,11 @@ local function canonical(id)
 	return ns.RAID_CONSUMABLES[id].equivalent or id
 end
 
+local function readinessID(id)
+	local base = canonical(id)
+	return base == 20520 and 12662 or base
+end
+
 function ns.RaidConsumableReadiness()
 	local state = ns.RaidConsumableSnapshot()
 	if not state then return end
@@ -412,7 +417,7 @@ function ns.RaidConsumableReadiness()
 		local rank = 0
 		for _, tier in ipairs({ "core", "optional", "situational" }) do
 			for _, id in ipairs(preset[tier]) do
-				id = canonical(id)
+				id = readinessID(id)
 				if not tiers[id] then
 					rank = rank + 1
 					tiers[id], order[id] = tier, rank
@@ -421,15 +426,16 @@ function ns.RaidConsumableReadiness()
 		end
 	end
 	for id in pairs(state.tracked) do
-		local base = canonical(id)
+		local base = readinessID(id)
 		if not ns.RAID_CONSUMABLES[id].reagent and not tiers[base] then tiers[base] = "selected" end
 	end
 	for id, tier in pairs(tiers) do
-		local row = { id = id, name = itemName(id), tier = tier, order = order[id] or math.huge,
+		local row = { id = id, name = id == 12662 and "Runes" or itemName(id),
+			tier = tier, order = order[id] or math.huge,
 			group = ns.RAID_CONSUMABLES[id].group, bags = 0, bank = 0 }
-		-- Aggregate only explicitly verified physical copies, never all items sharing an aura.
+		-- Readiness also accepts either verified rune; tracking and actions stay item-specific.
 		for copy in pairs(ns.RAID_CONSUMABLES) do
-			if canonical(copy) == id then
+			if readinessID(copy) == id then
 				for _, location in ipairs({ "bags", "bank" }) do
 					local count = state[location][copy]
 					if count == nil then row[location] = nil
@@ -514,6 +520,15 @@ function ns.AddRaidConsumableTooltip(tip)
 	end
 	for _, row in ipairs(model.rows) do
 		local icon, stack = tooltipItemData(row.id)
+		if row.id == 12662 then
+			for copy in pairs(ns.RAID_CONSUMABLES) do
+				if readinessID(copy) == row.id then
+					local _, maximum = tooltipItemData(copy)
+					if not maximum then stack = nil
+					elseif stack then stack = math.max(stack, maximum) end
+				end
+			end
+		end
 		local total = row.bags ~= nil and row.bank ~= nil and row.bags + row.bank or nil
 		local label = "|T" .. icon .. ":16:16|t " .. stockText(row.name, total, stack)
 		local quantities = stockText(count(row.bags), row.bags, stack)

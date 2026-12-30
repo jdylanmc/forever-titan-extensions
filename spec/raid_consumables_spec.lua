@@ -563,6 +563,111 @@ describe("Raid Consumables goals and character cache", function()
 end)
 
 describe("Raid Consumables read-only readiness hover", function()
+	it("combines rune stock once for either selected choice without changing tracking or actions", function()
+		for _, selected in ipairs({ { 20520 }, { 12662 }, { 20520, 12662 } }) do
+			local world, ns = setup(nil, true)
+			world:add(20520, 3); world:add(12662, 2)
+			world:add(20520, 7, 6); world:add(12662, 8, 6)
+			world.stacks = { [20520] = 20, [12662] = 20 }
+			world.cachedIcons = { [12662] = 134423 }
+			for _, id in ipairs(selected) do ns.SetRaidConsumableTracked(id, true) end
+			world:goal("alcohol", 21151); world:add(21151, 1)
+			world:event("BANKFRAME_OPENED"); world:tick()
+			local before = ns.RaidConsumableSnapshot()
+			local tracked = {}
+			for id in pairs(before.tracked) do tracked[id] = true end
+			local tip = tooltip(world)
+			ns.AddRaidConsumableTooltip(tip)
+			local rows = ns.RaidConsumableReadiness().rows
+			assert.equals(2, #rows); assert.equals(21151, rows[1].id)
+			assert.equals("Runes", rows[2].name); assert.equals("rune", rows[2].group)
+			assert.equals(5, rows[2].bags); assert.equals(15, rows[2].bank)
+			assert.equals("|T134423:16:16|t |cff00ff00Runes|r", tip.lines[3].left)
+			assert.equals("|cffb3b3005|r [|cff00ff0020|r]", tip.lines[3].right)
+			assert.equals(3, #tip.lines)
+			local after = ns.RaidConsumableSnapshot()
+			assert.same(tracked, after.tracked)
+			assert.equals(3, after.bags[20520]); assert.equals(2, after.bags[12662])
+			assert.equals(before.total, after.total); assert.equals(before.percent, after.percent)
+			assert.is_true(ns.SameRaidConsumableAction(before.action, after.action))
+			assert.equals(21151, after.action.id)
+			world:click()
+			assert.equals(1, world.uses); assert.is_nil(world.used:match("12662"))
+			assert.is_nil(world.used:match("20520"))
+		end
+	end)
+
+	it("combines rune stock from a preset without enabling either choice", function()
+		local world, ns = setup()
+		specialization(world, "Restoration", "HEALER")
+		world:add(20520, 3); world:add(12662, 2); world:refresh()
+		local found = 0
+		for _, row in ipairs(ns.RaidConsumableReadiness().rows) do
+			if row.group == "rune" then
+				found = found + 1
+				assert.equals("Runes", row.name); assert.equals(5, row.bags)
+				assert.equals("optional", row.tier)
+			end
+		end
+		assert.equals(1, found)
+		assert.same({}, ns.InitializeRaidConsumables().tracked)
+		assert.is_false(ns.InitializeRaidConsumables().enabled)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+	end)
+
+	it("keeps combined rune bank totals unknown for either missing represented cache entry", function()
+		for _, missing in ipairs({ 20520, 12662 }) do
+			local bank = { [20520] = 17, [12662] = 18 }
+			bank[missing] = nil
+			local world, ns = setup({ raidConsumables = { tracked = { [12662] = true },
+				cache = { bags = { [20520] = 3, [12662] = 2 }, bank = bank } } })
+			world.combat = true
+			world.stacks = { [20520] = 20, [12662] = 20 }
+			local tip = tooltip(world)
+			ns.AddRaidConsumableTooltip(tip)
+			assert.equals("|T134400:16:16|t Runes", tip.lines[2].left)
+			assert.equals("|cffb3b3005|r [?]", tip.lines[2].right)
+			assert.is_nil(ns.RaidConsumableReadiness().rows[1].bank)
+		end
+	end)
+
+	it("shows combined rune missing stock as known zero only after complete scans", function()
+		local world, ns = setup()
+		ns.SetRaidConsumableTracked(20520, true)
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|cffff00000|r [?]", tip.lines[2].right)
+		world.bags[6] = { 999 }
+		world:event("BANKFRAME_OPENED"); world:tick()
+		assert.equals("|cffff00000|r [|cffff00000|r]", tip.lines[2].right)
+		assert.equals("missing", ns.RaidConsumableReadiness().rows[1].stock)
+		world:add(12662, 2)
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.equals("2 [2]", tip.lines[2].right)
+		assert.is_nil(ns.InitializeRaidConsumables().tracked[12662])
+		ns.SetRaidConsumableTracked(20520, false)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals(1, #tip.lines)
+	end)
+
+	it("uses the conservative native combined rune stack threshold and neutral unread metadata", function()
+		local world, ns = setup()
+		ns.SetRaidConsumableTracked(12662, true)
+		world:add(20520, 3); world:add(12662, 2)
+		world.bags[6] = { 999 }
+		world:event("BANKFRAME_OPENED"); world:tick()
+		local tip = tooltip(world)
+		world.stacks = { [20520] = 20, [12662] = 5 }
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|cffb3b3005|r [|cffb3b3005|r]", tip.lines[2].right)
+		world.stacks[20520] = nil
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("5 [5]", tip.lines[2].right)
+		world.loading = true
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|T134400:16:16|t Runes", tip.lines[2].left)
+	end)
+
 	it("colors bags independently from bracketed character totals against each item's native stack size", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
@@ -694,7 +799,10 @@ describe("Raid Consumables read-only readiness hover", function()
 		for _, preset in ipairs(ns.RAID_CONSUMABLE_PRESETS) do
 			if preset.key == "DRUID:Restoration" then
 				for _, tier in ipairs({ "core", "optional", "situational" }) do
-					for _, id in ipairs(preset[tier]) do expected[id] = tier end
+					for _, id in ipairs(preset[tier]) do
+						local base = id == 20520 and 12662 or id
+						if not expected[base] then expected[base] = tier end
+					end
 				end
 			end
 		end
@@ -707,7 +815,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		local ids = {}
 		for _, row in ipairs(model.rows) do ids[#ids + 1] = row.id end
 		assert.same({ 13511, 274273, 274274, 274275, 274276, 13513, 250333, 250341, 249870, 250066,
-			21151, 13444, 250949, 13446, 13457, 13456, 13458, 13459, 20520, 12662, 20748, 20749 }, ids)
+			21151, 13444, 250949, 13446, 13457, 13456, 13458, 13459, 12662, 20748, 20749 }, ids)
 		assert.is_nil(found[13512]); assert.is_nil(found[250351]); assert.is_nil(found[17020])
 	end)
 

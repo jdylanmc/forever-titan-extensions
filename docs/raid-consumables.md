@@ -149,6 +149,14 @@ model accepts those selections; hover does not invent class restrictions or
 infer incompatibility from another role's recommendation list.
 Verified account-bound copies share one row and their physical stacks are
 summed once. Other foods sharing an aura are not combined into one stock count.
+Dark Rune (20520) and Demonic Rune (12662) instead share one **Runes** row
+at the existing rune priority and earliest applicable preset position.
+If either is recommended or selected, both items' carried and character-bank
+stock count once, irrespective of binding or which item is checked. The existing
+scanner already caches both catalog items without checking either. No verified
+account-bound rune copies exist in this catalog. The row uses Demonic Rune's
+native icon with the existing artwork fallback; individual item settings and
+inventory-only behavior are unchanged.
 
 Known counts, including cached facts, appear as numbers without `~`.
 Unread counts remain `?`: an unread bank shows `X [?]`,
@@ -161,6 +169,14 @@ Zero is red; positive stock below 20% is orange, 20–<40% dark yellow,
 40–<60% yellow, 60–<100% chartreuse, and 100% or more green.
 Unknown quantities and positive quantities with unread/invalid maximum stack
 size stay neutral. Stack size is never guessed; size 1 is valid.
+Both rune [primary](https://nether.wowhead.com/forever/tooltip/item/20520)
+[tooltips](https://nether.wowhead.com/forever/tooltip/item/12662) report a maximum
+stack of 20 (verified 2026-12-30). The combined row still reads native stack
+metadata for both represented types, rather than hardcoding that value. If
+their maxima differ, the largest is the conservative group threshold; any
+unread maximum leaves positive stock neutral. An unread count for either rune
+type makes that combined count unknown, including the bracketed total when
+either bank entry is unread.
 No legend, status, missing, bank-only or selection tags are added.
 No shopping quantity or minimum-stock threshold is assumed.
 Counts reflect quantities, not usability. Bags update on inventory, lock,
