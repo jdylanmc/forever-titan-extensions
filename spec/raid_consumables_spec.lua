@@ -8,8 +8,12 @@ local function setup(saved, broker)
 	ns.Ready = true
 	world.bags, world.items, world.auras, world.objects, world.bankCounts = { [0] = {} }, {}, {}, {}, {}
 	env.C_Item.GetItemInfo = function(id)
-		if not world.loading then return "Item " .. id, nil, nil, nil, world.minimum or 0 end
+		if not world.loading then
+			return "Item " .. id, nil, nil, nil, world.minimum or 0, nil, nil,
+				world.stacks and world.stacks[id], nil, world.cachedIcons and world.cachedIcons[id]
+		end
 	end
+	env.C_Item.GetItemIconByID = function() return nil end
 	env.C_Item.IsUsableItem = function() return not world.unusable end
 	env.C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return world.auras[id] end }
 	env.C_Secrets.ShouldSpellAuraBeSecret = function() return world.auraSecret or false end
@@ -556,6 +560,125 @@ describe("Raid Consumables goals and character cache", function()
 end)
 
 describe("Raid Consumables read-only readiness hover", function()
+	it("colors bag and bank numbers independently against each item's native stack size", function()
+		local world, ns = setup()
+		specialization(world, "Restoration", "HEALER")
+		world.stacks = { [13511] = 20, [274273] = 5, [274274] = 1 }
+		world:add(13511, 4); world:add(13511, 20, 6)
+		world:add(274273, 4); world:add(274273, 0, 6)
+		world:add(274274, 2)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|cffb3b3004|r (bank: |cff00ff0020|r) [total: |cff00ff0024|r]", tip.lines[2].right)
+		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.lines[2].left)
+		assert.equals("|cff80ff004|r (bank: |cffff00000|r) [total: |cff80ff004|r]", tip.lines[3].right)
+		assert.equals("|cff00ff002|r (bank: |cffff00000|r) [total: |cff00ff002|r]", tip.lines[4].right)
+		assert.same({ 1, 1, 1, 1, 1, 1 }, tip.lines[2].colors)
+		world.items[13511].count, world.bankCounts[13511] = 0, 20
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.equals("|cffff00000|r (bank: |cff00ff0020|r) [total: |cff00ff0020|r]", tip.lines[2].right)
+		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.lines[2].left)
+		world.items[13511].count, world.bankCounts[13511] = 12, 8
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.equals("|cff80ff0012|r (bank: |cffffff008|r) [total: |cff00ff0020|r]", tip.lines[2].right)
+		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.lines[2].left)
+		world.items[13511].count, world.bankCounts[13511] = 0, 0
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.equals("|T134400:16:16|t |cffff0000Item 13511|r", tip.lines[2].left)
+		assert.equals("|cffff00000|r (bank: |cffff00000|r) [total: |cffff00000|r]", tip.lines[2].right)
+	end)
+
+	it("uses exact stack fraction boundaries without coloring unknown positive stock or unread bank", function()
+		for _, example in ipairs({
+			{ 0, "|cffff00000|r" }, { 1, "|cffff80001|r" }, { 3, "|cffff80003|r" },
+			{ 4, "|cffb3b3004|r" }, { 7, "|cffb3b3007|r" }, { 8, "|cffffff008|r" },
+			{ 11, "|cffffff0011|r" }, { 12, "|cff80ff0012|r" }, { 19, "|cff80ff0019|r" },
+			{ 20, "|cff00ff0020|r" }, { 21, "|cff00ff0021|r" },
+		}) do
+			local world, ns = setup()
+			specialization(world, "Restoration", "HEALER")
+			world.stacks = { [13511] = 20 }
+			world:add(13511, example[1]); world:refresh()
+			local tip = tooltip(world)
+			ns.AddRaidConsumableTooltip(tip)
+			assert.equals(example[2] .. " (bank: ?) [total: ?]", tip.lines[2].right)
+			assert.equals("|T134400:16:16|t Item 13511", tip.lines[2].left)
+		end
+		local world, ns = setup({ raidConsumables = { cache = { bags = { [13511] = 3 }, bank = {} } } })
+		specialization(world, "Restoration", "HEALER")
+		world.combat = true
+		local tip = tooltip(world)
+		local secret = {}
+		world.secrets[secret] = true
+		for _, stack in ipairs({ 0, -1, 1.5, "20", secret }) do
+			world.stacks = { [13511] = stack }
+			ns.AddRaidConsumableTooltip(tip)
+			assert.equals("3 (bank: ?) [total: ?]", tip.lines[2].right)
+			assert.equals("? (bank: ?) [total: ?]", tip.lines[3].right)
+		end
+	end)
+
+	it("uses cached native artwork or a valid placeholder when item data is partial and refreshes artwork on item events", function()
+		local world, ns = setup()
+		specialization(world, "Restoration", "HEALER")
+		world.cachedIcons = { [13511] = 133970 }
+		world:refresh()
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|T133970:16:16|t Item 13511", tip.lines[2].left)
+		world.loading = true
+		local secret = {}
+		world.secrets[secret] = true
+		for _, response in ipairs({
+			function() return nil end, function() return 0 end, function() return -1 end,
+			function() return 1.5 end, function() return {} end,
+			function() return secret end, function() error("unread icon") end,
+		}) do
+			world.env.C_Item.GetItemIconByID = response
+			ns.AddRaidConsumableTooltip(tip)
+			assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+			assert.equals("|cffff00000|r (bank: ?) [total: ?]", tip.lines[2].right)
+			assert.equals(#ns.RaidConsumableReadiness().rows + 1, #tip.lines)
+		end
+		world.env.C_Item.GetItemIconByID = nil
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		world.env.C_Item.GetItemInfo = function() error("unread item cache") end
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		world.env.C_Item.GetItemIconByID = function() return 133970 end
+		world.env.C_Item.GetItemInfo = function() return nil end
+		world:event("ITEM_DATA_LOAD_RESULT", 13511, true); world:tick()
+		assert.equals("|T133970:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+	end)
+
+	it("adds each item's native icon inline without adding prose or changing stock and actions", function()
+		local world, ns = setup()
+		specialization(world, "Restoration", "HEALER")
+		world.env.C_Item.GetItemIconByID = function(id) return id + 100000 end
+		world:add(13511, 2); world:add(13511, 5, 6)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		local before = ns.RaidConsumableSnapshot()
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
+		assert.equals("|T113511:16:16|t Item 13511", tip.lines[2].left)
+		assert.equals("2 (bank: 5) [total: 7]", tip.lines[2].right)
+		local model = ns.RaidConsumableReadiness()
+		assert.equals(#model.rows + 1, #tip.lines)
+		for index, row in ipairs(model.rows) do
+			local label = tip.lines[index + 1].left:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			assert.equals("|T" .. (row.id + 100000) .. ":16:16|t " .. row.name, label)
+			assert.is_nil(tip.lines[index + 1].left:match("[%[%]\n]"))
+		end
+		assert.equals(before.total, ns.RaidConsumableSnapshot().total)
+		assert.equals(before.percent, ns.RaidConsumableSnapshot().percent)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		assert.same({}, ns.InitializeRaidConsumables().tracked)
+		assert.is_false(ns.InitializeRaidConsumables().enabled)
+	end)
+
 	it("shows the complete Restoration healer baseline while off with no selections and zero stock", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
@@ -641,17 +764,17 @@ describe("Raid Consumables read-only readiness hover", function()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
 		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
-		assert.equals("Flask of Distilled Wisdom", tip.lines[2].left)
-		assert.equals("0 (?)", tip.lines[2].right)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("|cffff00000|r (bank: ?) [total: ?]", tip.lines[2].right)
 		world:event("BANKFRAME_OPENED"); world:tick()
-		assert.equals("Flask of Distilled Wisdom", tip.lines[2].left)
-		assert.equals("0 (5)", tip.lines[2].right)
-		assert.equals("0 (0)", tip.lines[8].right)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("|cffff00000|r (bank: 5) [total: 5]", tip.lines[2].right)
+		assert.equals("|cffff00000|r (bank: |cffff00000|r) [total: |cffff00000|r]", tip.lines[8].right)
 		world:event("BANKFRAME_CLOSED"); world:tick()
 		world.now = 7200
 		world:add(13511, 2)
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 (5)", tip.lines[2].right)
+		assert.equals("2 (bank: 5) [total: 7]", tip.lines[2].right)
 		local model = ns.RaidConsumableReadiness()
 		assert.equals(#model.rows + 1, #tip.lines)
 		ns.AddRaidConsumableTooltip(tip)
@@ -659,21 +782,23 @@ describe("Raid Consumables read-only readiness hover", function()
 		for index = 2, #tip.lines do
 			local left, right = world.env[tip.name .. "TextLeft" .. index], world.env[tip.name .. "TextRight" .. index]
 			assert.is_false(left.wrap); assert.equals("RIGHT", right.align)
-			assert.equals(model.rows[index - 1].name, tip.lines[index].left)
-			assert.matches("^%d+ %(%d+%)$", tip.lines[index].right)
+			local label = tip.lines[index].left:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			assert.equals("|T134400:16:16|t " .. model.rows[index - 1].name, label)
+			local plain = tip.lines[index].right:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			assert.matches("^%d+ %(bank: %d+%) %[total: %d+%]$", plain)
 		end
 		for _, line in ipairs(tip.lines) do
 			assert.is_nil(line.left:match("[%[%]\n]")); assert.is_nil(line.right:match("~"))
 		end
 		world.items[13511].count = nil
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 (5)", tip.lines[2].right)
+		assert.equals("2 (bank: 5) [total: 7]", tip.lines[2].right)
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 		assert.same({}, ns.InitializeRaidConsumables().tracked)
 		tip:Hide()
 		world.items[13511].count = 7
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 (5)", tip.lines[2].right)
+		assert.equals("2 (bank: 5) [total: 7]", tip.lines[2].right)
 		tip.minimumWidth = 200
 		tip:Show(); tip:ClearLines(); tip:Hide()
 		assert.equals(200, tip.minimumWidth)
@@ -689,10 +814,10 @@ describe("Raid Consumables read-only readiness hover", function()
 		ns.AddRaidConsumableTooltip(tip)
 		local found
 		for index, row in ipairs(ns.RaidConsumableReadiness().rows) do
-			assert.equals(row.name, tip.lines[index + 1].left)
+			assert.equals("|T134400:16:16|t " .. row.name, tip.lines[index + 1].left)
 			if row.id == 18253 then found = tip.lines[index + 1] end
 		end
-		assert.is_truthy(found); assert.equals("4 (?)", found.right)
+		assert.is_truthy(found); assert.equals("4 (bank: ?) [total: ?]", found.right)
 		world.env.C_SpecializationInfo.GetSpecialization = function() error("unread") end
 		ns.SetRaidConsumableTracked(18253, false)
 		ns.AddRaidConsumableTooltip(tip)
@@ -713,8 +838,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_nil(model.rows[2].bags); assert.equals("unknown", model.rows[2].stock)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("3 (?)", tip.lines[2].right)
-		assert.equals("? (?)", tip.lines[3].right)
+		assert.equals("3 (bank: ?) [total: ?]", tip.lines[2].right)
+		assert.equals("? (bank: ?) [total: ?]", tip.lines[3].right)
 		world.combat = false
 		world:add(21151, 2)
 		local before = world:refresh()

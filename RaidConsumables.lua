@@ -436,6 +436,29 @@ function ns.RaidConsumableReadiness()
 	return { state = state, profile = profile or "Class / spec unread — choose a profile in settings", rows = rows }
 end
 
+local function tooltipItemData(id)
+	local ok, icon = pcall(C_Item.GetItemIconByID, id)
+	local loaded, _, _, _, _, _, _, _, stack, _, cachedIcon = pcall(C_Item.GetItemInfo, id)
+	local function validIcon(value)
+		return integer(value) and value > 0
+	end
+	if not ok or not validIcon(icon) then
+		icon = loaded and validIcon(cachedIcon) and cachedIcon or 134400
+	end
+	return icon, loaded and integer(stack) and stack > 0 and stack or nil
+end
+
+local function stockText(text, count, stack)
+	local color
+	if count == 0 then color = "ff0000"
+	elseif count ~= nil and stack then
+		local fraction = count / stack
+		color = fraction >= 1 and "00ff00" or fraction >= 0.6 and "80ff00"
+			or fraction >= 0.4 and "ffff00" or fraction >= 0.2 and "b3b300" or "ff8000"
+	end
+	return color and "|cff" .. color .. text .. "|r" or text
+end
+
 local hoverTip
 function ns.AddRaidConsumableTooltip(tip)
 	if not tip.raidReadinessHooks then
@@ -457,12 +480,13 @@ function ns.AddRaidConsumableTooltip(tip)
 		return value == nil and "?" or tostring(value)
 	end
 	for _, row in ipairs(model.rows) do
-		local color = { 1, 1, 1 }
-		if row.stock ~= "stocked" then
-			color = row.stock == "missing" and { 1, 0.35, 0.35 } or { 1, 0.82, 0.3 }
-		end
-		tip:AddDoubleLine(row.name, count(row.bags) .. " (" .. count(row.bank) .. ")",
-			color[1], color[2], color[3], color[1], color[2], color[3])
+		local icon, stack = tooltipItemData(row.id)
+		local total = row.bags ~= nil and row.bank ~= nil and row.bags + row.bank or nil
+		local label = "|T" .. icon .. ":16:16|t " .. stockText(row.name, total, stack)
+		local quantities = stockText(count(row.bags), row.bags, stack)
+			.. " (bank: " .. stockText(count(row.bank), row.bank, stack) .. ") [total: "
+			.. stockText(count(total), total, stack) .. "]"
+		tip:AddDoubleLine(label, quantities, 1, 1, 1, 1, 1, 1)
 		local line = tip:NumLines()
 		tip:GetLeftLine(line):SetWordWrap(false)
 		tip:GetRightLine(line):SetJustifyH("RIGHT")

@@ -123,8 +123,11 @@ can use an explicitly saved same-class profile;
 otherwise only retained selections appear. Destruction shows school options
 unless an explicit matching school profile was saved.
 
-Hover shows only its title and **one line** per consumable: `Item name    X (y)`,
-where `X` is bags and `y` is bank. Native two-column rows align names and counts.
+Hover shows only its title and **one line** per consumable:
+`[item icon] Item name    X (bank: y) [total: Z]`, where `X` is bags,
+`y` is bank and `Z` is their sum. Native two-column rows align names and counts.
+Each name has an inline native item icon, using the native icon lookup or cached
+item artwork; unavailable artwork uses the existing question-mark icon.
 No table headers, item tags, profile summary or footer appear. Priority is
 flasks, elixirs, food, alcohol, potions, runes, utility, then weapon oils/stones.
 Within a category, the preset's core/optional/situational order wins, followed
@@ -137,9 +140,18 @@ infer incompatibility from another role's recommendation list.
 Verified account-bound copies share one row and their physical stacks are
 summed once. Other foods sharing an aura are not combined into one stock count.
 
-Known counts, including cached facts, appear as plain numbers without `~`.
-Unread counts remain `?`: an unread bank shows `X (?)`, not a false zero.
-Stock highlighting remains, without missing, bank-only or selection tags.
+Known counts, including cached facts, appear as numbers without `~`.
+Unread counts remain `?`: an unread bank shows `X (bank: ?) [total: ?]`,
+not a false zero or a partial total.
+Bags and bank numbers are colored independently against the item's native
+maximum stack size (`C_Item.GetItemInfo`, eighth return). The name and total
+use the same scale based on the combined total. The icon stays outside color
+markup; one count's color cannot override another.
+Zero is red; positive stock below 20% is orange, 20–<40% dark yellow,
+40–<60% yellow, 60–<100% chartreuse, and 100% or more green.
+Unknown quantities and positive quantities with unread/invalid maximum stack
+size stay neutral. Stack size is never guessed; size 1 is valid.
+No legend, status, missing, bank-only or selection tags are added.
 No shopping quantity or minimum-stock threshold is assumed.
 Counts reflect quantities, not usability. Bags update on inventory, lock,
 cooldown, item-data and level events even while off; an open hover updates too.
