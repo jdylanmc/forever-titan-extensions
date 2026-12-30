@@ -15,6 +15,10 @@ local function setup(saved, broker)
 	end
 	env.C_Item.GetItemIconByID = function() return nil end
 	env.C_Item.IsUsableItem = function() return not world.unusable end
+	env.C_Container.GetContainerNumSlots = function(bag)
+		return bag == 0 and math.max(16, #(world.bags[bag] or {})) or #(world.bags[bag] or {})
+	end
+	env.C_Container.GetContainerItemID = function(bag, slot) return (world.bags[bag] or {})[slot] end
 	env.C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return world.auras[id] end }
 	env.C_Secrets.ShouldSpellAuraBeSecret = function() return world.auraSecret or false end
 	env.C_Container.GetContainerItemInfo = function(bag, slot)
@@ -23,7 +27,7 @@ local function setup(saved, broker)
 			or world.items[id] and world.items[id].count,
 			isLocked = world.locked or false } end
 	end
-	env.C_Container.HasContainerItem = function(bag, slot) return world.bags[bag][slot] ~= nil end
+	env.C_Container.HasContainerItem = function(bag, slot) return (world.bags[bag] or {})[slot] ~= nil end
 	env.C_Container.GetContainerItemCooldown = function() return 0, world.cooldown or 0, world.cooldown and 0 or 1 end
 	env.Enum.BankType = { Character = 0 }
 	env.C_Bank = {
@@ -586,6 +590,143 @@ describe("Raid Consumables goals and character cache", function()
 end)
 
 describe("Raid Consumables read-only readiness hover", function()
+	local function rumRow(tip)
+		for _, row in ipairs(tip.raidReadinessRows) do
+			if row.name.text:find("Rumsey Rum Black Label", 1, true) then return row end
+		end
+		error("Rumsey readiness row missing")
+	end
+
+	it("requeries two acquired rum stacks on native broker hover even with both plugins off", function()
+		local world, ns = setup({ raidConsumables = {
+			tracked = { [21151] = true }, cache = { bank = { [21151] = 7 } },
+		} }, true)
+		world.env.DoctorsTitanExtensionsDB = { enabled = false }
+		world.env.C_Item.GetItemInfo = function() return nil end
+		local tip = tooltip(world)
+		local broker = world.objects.DoctorsRaidConsumables
+		broker.OnTooltipShow(tip)
+		assert.equals("|cffff00000|r", rumRow(tip).bags.text)
+		world:add(21151, 10, 0); world:add(21151, 10, 4)
+		broker.OnTooltipShow(tip)
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[27]", rumRow(tip).total.text)
+		assert.equals("off", broker.text)
+		assert.is_false(ns.RaidConsumableSnapshot().enabled)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		assert.is_true(ns.InitializeRaidConsumables().tracked[21151])
+		assert.is_nil(world.named.DoctorsRaidConsumablesTitanClick)
+	end)
+
+	it("refreshes an already open off broker tooltip on BAG_UPDATE without guessing an unread bank", function()
+		local world, ns = setup({ raidConsumables = { tracked = { [21151] = true } } }, true)
+		world.env.C_Item.GetItemInfo = function() return nil end
+		local tip = tooltip(world)
+		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+		tip:Show()
+		world:add(21151, 10); world:add(21151, 10)
+		world:event("BAG_UPDATE", 0); world:tick()
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[?]", rumRow(tip).total.text)
+		assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
+		assert.is_nil(world.named.DoctorsRaidConsumablesTitanClick)
+	end)
+
+	it("reads the Forever carried enum including reagent bag without treating character or account bank as bags", function()
+		local world, ns = setup({ raidConsumables = {
+			tracked = { [21151] = true }, cache = { bank = { [21151] = 5 } },
+		} }, true)
+		world.env.NUM_TOTAL_EQUIPPED_BAG_SLOTS = nil
+		world.env.Enum.BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3,
+			Bag_4 = 4, ReagentBag = 5, CharacterBankTab_1 = 6, AccountBankTab_1 = 15 }
+		world:add(21151, 10, 4); world:add(21151, 10, 5)
+		world:add(21151, 90, 6); world:add(21151, 90, 15)
+		world.items[21151].count = 10
+		world.env.C_Item.GetItemInfo = function() return nil end
+		local tip = tooltip(world)
+		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[25]", rumRow(tip).total.text)
+		assert.is_true(ns.RaidConsumableSnapshot().bagFresh)
+	end)
+
+	it("retains cached rum through backpack warmup and partial item data until the finite load event", function()
+		local world, ns = setup({ raidConsumables = {
+			tracked = { [21151] = true }, cache = { bags = { [21151] = 20 }, bank = { [21151] = 5 } },
+		} }, true)
+		world:add(21151, 10); world:add(21151, 10)
+		world:refresh()
+		local slots = world.env.C_Container.GetContainerNumSlots
+		world.env.C_Container.GetContainerNumSlots = function() return 0 end
+		world.env.C_Item.GetItemInfo = function() return nil end
+		local tip = tooltip(world)
+		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+		tip:Show()
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[25]", rumRow(tip).total.text)
+		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
+		world.env.C_Container.GetContainerNumSlots = slots
+		world.items[21151].count = nil
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
+		world.items[21151].count = 10
+		world:event("ITEM_DATA_LOAD_RESULT", 21151, true); world:tick()
+		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("[25]", rumRow(tip).total.text)
+		assert.is_true(ns.RaidConsumableSnapshot().bagFresh)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+	end)
+
+	it("shows Lesser Mana Oil as its own default Restoration inventory row while off", function()
+		local world, ns = setup({}, true)
+		world.playerClassID = "DRUID"
+		specialization(world, "Restoration", "HEALER")
+		world.env.C_Item.GetItemInfo = function(id)
+			return id == 20747 and "Lesser Mana Oil" or "Item " .. id,
+				nil, nil, nil, 40, nil, nil, 1
+		end
+		world.env.C_Item.GetItemIconByID = function(id) return id == 20747 and 7654 or nil end
+		world:add(20747, 2); world:add(20748, 4); world:add(20747, 3, 6)
+		local tip = tooltip(world)
+		local broker = world.objects.DoctorsRaidConsumables
+		broker.OnTooltipShow(tip)
+		local function oilRow()
+			for _, row in ipairs(tip.raidReadinessRows) do
+				if row.name.text:find("Lesser Mana Oil", 1, true) then return row end
+			end
+			error("Default Restoration Lesser Mana Oil missing")
+		end
+		assert.equals("|cff59ffff2|r", oilRow().bags.text)
+		assert.equals("[?]", oilRow().total.text)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		assert.equals("|T7654:16:16|t |cff59ffffLesser Mana Oil|r", oilRow().name.text)
+		assert.equals("|cff59ffff2|r", oilRow().bags.text)
+		assert.equals("[|cff59ffff5|r]", oilRow().total.text)
+		local state = ns.RaidConsumableSnapshot()
+		assert.equals(2, state.bags[20747]); assert.equals(4, state.bags[20748])
+		assert.equals(0, state.total); assert.is_nil(state.action)
+		assert.is_false(state.enabled); assert.same({}, state.tracked)
+	end)
+
+	it("discovers and retains selected Lesser Mana Oil without adding a weapon aura goal or action", function()
+		local world, ns = setup({}, true)
+		world.env.C_Item.GetItemInfo = function() return nil end
+		world:add(20747, 1)
+		world:event("BAG_UPDATE", 0); world:tick()
+		assert.is_true(ns.InitializeRaidConsumables().discovered[20747])
+		assert.is_true(ns.SetRaidConsumableTracked(20747, true))
+		ns.SetRaidConsumableEnabled(true); ns.SetRaidConsumableClickToUse(true)
+		local tip = tooltip(world)
+		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+		assert.equals(1, #ns.RaidConsumableReadiness().rows)
+		assert.matches("Lesser Mana Oil", tip.raidReadinessRows[1].name.text)
+		local state = ns.RaidConsumableSnapshot()
+		assert.equals(0, state.total); assert.is_nil(state.action)
+		assert.is_truthy(state.inventoryOnly[20747])
+		assert.is_true(ns.InitializeRaidConsumables().tracked[20747])
+	end)
+
 	it("aligns three independent cells across variable names and digit counts without padded strings", function()
 		local world, ns = setup()
 		ns.RaidConsumableReadiness = function()
@@ -1019,7 +1160,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		local ids = {}
 		for _, row in ipairs(model.rows) do ids[#ids + 1] = row.id end
 		assert.same({ 13511, 274273, 274274, 274275, 274276, 13513, 250333, 250341, 249870, 250066,
-			21151, 13444, 250949, 13446, 13457, 13456, 13458, 13459, 12662, 20748, 20749 }, ids)
+			21151, 13444, 250949, 13446, 13457, 13456, 13458, 13459, 12662, 20748, 20747, 20749 }, ids)
 		assert.is_nil(found[13512]); assert.is_nil(found[250351]); assert.is_nil(found[17020])
 	end)
 

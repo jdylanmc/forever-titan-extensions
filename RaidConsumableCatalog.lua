@@ -103,7 +103,7 @@ for _, row in ipairs({
 for _, row in ipairs({
 	{ 18262, "Elemental Sharpening Stone" }, { 12404, "Dense Sharpening Stone" },
 	{ 12643, "Dense Weightstone" }, { 20749, "Brilliant Wizard Oil" },
-	{ 20748, "Brilliant Mana Oil" }, { 20750, "Wizard Oil" },
+	{ 20748, "Brilliant Mana Oil" }, { 20747, "Lesser Mana Oil" }, { 20750, "Wizard Oil" },
 	{ 3824, "Shadow Oil" }, { 3829, "Frost Oil" }, { 5522, "Spellstone" },
 }) do add(row[1], row[2], "weapon") end
 for _, row in ipairs({ { 20520, "Dark Rune" }, { 12662, "Demonic Rune" } }) do

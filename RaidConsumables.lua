@@ -138,6 +138,7 @@ local function scan(bags, actionable)
 		if not integer(bag) then error("Container identity unavailable.") end
 		local slots = C_Container.GetContainerNumSlots(bag)
 		if not integer(slots) then error("Container slots unavailable.") end
+		if actionable and bag == 0 and slots == 0 then error("Backpack not loaded.") end
 		for slot = 1, slots do
 			local id = C_Container.GetContainerItemID(bag, slot)
 			if not public(id) or (id ~= nil and not integer(id)) then error("Item identity unavailable.") end
@@ -169,6 +170,23 @@ local function scan(bags, actionable)
 		end
 	end
 	return counts, choices, discovered
+end
+
+local function carriedBags()
+	local indexes = Enum and Enum.BagIndex
+	if indexes then
+		local bags, seen = {}, {}
+		for _, key in ipairs({ "Backpack", "Bag_1", "Bag_2", "Bag_3", "Bag_4", "ReagentBag" }) do
+			local bag = indexes[key]
+			if not integer(bag) or seen[bag] then error("Carried container identity unavailable.") end
+			bags[#bags + 1], seen[bag] = bag, true
+		end
+		return bags
+	end
+	if not integer(NUM_TOTAL_EQUIPPED_BAG_SLOTS) then error("Carried containers unavailable.") end
+	local bags = {}
+	for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS do bags[#bags + 1] = bag end
+	return bags
 end
 
 local function bankBags()
@@ -231,22 +249,17 @@ function ns.RefreshRaidConsumables(silent)
 	dirty = false
 	carried, inventoryAvailable, bagFresh, bankFresh = {}, false, false, false
 	if not InCombatLockdown() then
-		local bags = {}
-		local maximum = NUM_TOTAL_EQUIPPED_BAG_SLOTS
-		if integer(maximum) then
-			for bag = 0, maximum do bags[#bags + 1] = bag end
-			local ok, counts, choices, discovered = pcall(scan, bags, true)
-			if ok then
-				cache.bags, cache.bagsAt = counts, time()
-				for id in pairs(discovered) do config.discovered[id] = true end
-				carried, inventoryAvailable, bagFresh = choices, true, true
-			end
+		local ok, counts, choices, discovered = pcall(function() return scan(carriedBags(), true) end)
+		if ok then
+			cache.bags, cache.bagsAt = counts, time()
+			for id in pairs(discovered) do config.discovered[id] = true end
+			carried, inventoryAvailable, bagFresh = choices, true, true
 		end
 		if bankOpen then
-			local ok, counts, _, discovered = pcall(function() return scan(bankBags(), false) end)
-			if ok then
-				cache.bank, cache.bankAt, bankFresh = counts, time(), true
-				for id in pairs(discovered) do config.discovered[id] = true end
+			local bankOK, bankCounts, _, bankDiscovered = pcall(function() return scan(bankBags(), false) end)
+			if bankOK then
+				cache.bank, cache.bankAt, bankFresh = bankCounts, time(), true
+				for id in pairs(bankDiscovered) do config.discovered[id] = true end
 			end
 		end
 	end
@@ -408,8 +421,8 @@ local function readinessID(id)
 	return base == 20520 and 12662 or base
 end
 
-function ns.RaidConsumableReadiness()
-	local state = ns.RaidConsumableSnapshot()
+function ns.RaidConsumableReadiness(immediate)
+	local state = ns.RaidConsumableSnapshot(immediate)
 	if not state then return end
 	local preset, profile = currentPreset()
 	local tiers, order, rows = {}, {}, {}
@@ -501,7 +514,7 @@ end
 local hoverTip
 
 function ns.AddRaidConsumableTooltip(tip)
-	local model = ns.RaidConsumableReadiness()
+	local model = ns.RaidConsumableReadiness(true)
 	if not model then
 		ns.NativeTooltipColumns(tip, "raidReadiness", "Doctor's Raid Consumables", {})
 		return
@@ -616,7 +629,7 @@ function ns.ShowRaidConsumableMenu()
 	if ns.OpenSettingsTab then ns.OpenSettingsTab("raidConsumables") end
 end
 
-for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE", "BAG_UPDATE_DELAYED",
 	"BAG_UPDATE_COOLDOWN", "ITEM_LOCK_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
 	"PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "UNIT_AURA",
 	"BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",

@@ -15,6 +15,34 @@ tab under `/dte`; off by default. Titan right-click opens this tab, not an item
 context menu. Settings and inventory cache are **per character**
 in `DoctorsTitanExtensionsCharacterDB.raidConsumables`.
 
+Hover rechecks carried inventory even while the plugin or main tracker is off.
+`BAG_UPDATE`, `BAG_UPDATE_DELAYED` and item-data events refresh an open tooltip
+on the existing next-frame update; there is no inventory polling timer.
+The carried scan uses Forever's `Enum.BagIndex.Backpack`, `Bag_1` through `Bag_4`
+and `ReagentBag` (0–5), not character-bank tabs (6–14) or account-bank tabs
+(15–23). The existing equipped-bag constant remains a fallback if the enum is
+unavailable. An unloaded zero-slot backpack or partial item identity/stack data
+retains the previous character cache, not a new false zero. A never-read bank
+remains `?`; opening an accessible character bank updates the bracketed total.
+Item names need not be loaded to count identified stacks.
+
+Container identities, slot records and bag events are verified against
+the [Forever native container API](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ContainerDocumentation.lua)
+and [bag enum](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/BagIndexConstantsDocumentation.lua).
+Rumsey Rum Black Label uses verified item **21151**, maximum stack **10**.
+No additional account-bound Rumsey item ID has been verified; no name-based
+pooling or speculative variant IDs are added.
+
+**Lesser Mana Oil (20747)** is a separate curated inventory-only weapon row
+and an unchecked healer-profile option, including Druid / Shaman Restoration.
+Its [Forever item tooltip](https://nether.wowhead.com/forever/tooltip/item/20747)
+and [use effect 25120](https://nether.wowhead.com/forever/tooltip/spell/25120)
+verify +10 mana every 5 seconds and up to +20 healing, applied to a weapon for
+30 minutes. Five **charges** are not five carried items: stock and colors use
+native stack counts and the loaded item maximum stack, not remaining charges.
+It has its own icon and bags / [character total] cells, never pooled with
+Brilliant Mana Oil; it adds no player-aura goal or automatic use.
+
 ## Configure
 
 - Check items directly in the flat **My Raid Consumables** checklist. The tab's
