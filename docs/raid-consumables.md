@@ -1,5 +1,11 @@
 # Doctor's Raid Consumables
 
+Click-to-use is **off by default**, including existing character configurations.
+Tracking and hover inventory remain independent of this flag. The integration
+owner exposes the checkbox through `ns.SetRaidConsumableClickToUse(bool)`; the
+saved character field and snapshot field are `clickToUse`. Turning it off
+immediately disarms the secure target and cancels pending flask confirmation.
+
 Independent Titan plugin **Doctor's Raid Consumables**, broker identity
 `DoctorsRaidConsumables`. Configure and enable directly in the **Raid Consumables**
 tab under `/dte`; off by default. Titan right-click opens this tab, not an item

@@ -31,6 +31,7 @@ function ns.InitializeRaidConsumables()
 	if type(db.raidConsumables) ~= "table" then db.raidConsumables = {} end
 	config = db.raidConsumables
 	if type(config.enabled) ~= "boolean" then config.enabled = false end
+	if type(config.clickToUse) ~= "boolean" then config.clickToUse = false end
 	if type(config.tracked) ~= "table" then config.tracked = {} end
 	for id, value in pairs(config.tracked) do
 		if not integer(id) or id == 0 or value ~= true then config.tracked[id] = nil
@@ -253,7 +254,7 @@ function ns.RaidConsumableSnapshot(immediate)
 	if not config or immediate or dirty then ns.RefreshRaidConsumables(true) end
 	if not config then return end
 	refreshAuras()
-	local state = { enabled = config.enabled, goals = {}, total = 0, active = 0, unknown = 0,
+	local state = { enabled = config.enabled, clickToUse = config.clickToUse, goals = {}, total = 0, active = 0, unknown = 0,
 		inventoryAvailable = inventoryAvailable, bags = cache.bags, bank = cache.bank,
 		bagsAt = cache.bagsAt, bankAt = cache.bankAt, bagFresh = bagFresh, bankFresh = bankFresh,
 		bankOpen = bankOpen, tracked = config.tracked, discovered = config.discovered, revision = revision }
@@ -267,7 +268,7 @@ function ns.RaidConsumableSnapshot(immediate)
 		elseif goal.status == "unknown" then state.unknown = state.unknown + 1 end
 	end
 	if state.total > 0 and state.unknown == 0 then state.percent = math.floor(state.active * 100 / state.total) end
-	if state.enabled and not InCombatLockdown() and inventoryAvailable and state.unknown == 0 then
+	if state.enabled and state.clickToUse and not InCombatLockdown() and inventoryAvailable and state.unknown == 0 then
 		local ordered = {}
 		for _, goal in ipairs(state.goals) do if goal.key ~= "flask" then ordered[#ordered + 1] = goal end end
 		for _, goal in ipairs(state.goals) do if goal.key == "flask" then ordered[#ordered + 1] = goal end end
@@ -298,6 +299,13 @@ end
 function ns.SetRaidConsumableEnabled(value)
 	if not ns.InitializeRaidConsumables() or type(value) ~= "boolean" or InCombatLockdown() then return false end
 	config.enabled, revision = value, revision + 1
+	ns.RefreshRaidConsumables()
+	return true
+end
+
+function ns.SetRaidConsumableClickToUse(value)
+	if not ns.InitializeRaidConsumables() or type(value) ~= "boolean" or InCombatLockdown() then return false end
+	config.clickToUse, revision = value, revision + 1
 	ns.RefreshRaidConsumables()
 	return true
 end

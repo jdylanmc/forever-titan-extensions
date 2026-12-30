@@ -44,6 +44,7 @@ local function setup(saved, broker)
 		assert.equals(key, ns.RAID_CONSUMABLES[id].goal)
 		assert.is_true(ns.SetRaidConsumableTracked(id, true))
 		assert.is_true(ns.SetRaidConsumableEnabled(true))
+		assert.is_true(ns.SetRaidConsumableClickToUse(true))
 		return ns.RaidConsumableSnapshot()
 	end
 	world:load("FoodBuffCatalog.lua")
@@ -422,6 +423,7 @@ describe("Raid Consumables goals and character cache", function()
 		local world, ns = setup()
 		for _, id in ipairs({ 13510, 250335, 13445, 250068 }) do ns.SetRaidConsumableTracked(id, true) end
 		ns.SetRaidConsumableEnabled(true)
+		ns.SetRaidConsumableClickToUse(true)
 		world:add(250335, 2)
 		assert.equals(4, world:refresh().total)
 		assert.equals(250335, ns.RaidConsumableSnapshot().action.id)
@@ -842,6 +844,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals("? (bank: ?) [total: ?]", tip.lines[3].right)
 		world.combat = false
 		world:add(21151, 2)
+		ns.SetRaidConsumableClickToUse(true)
 		local before = world:refresh()
 		local action = before.action
 		ns.RaidConsumableReadiness()
@@ -854,6 +857,44 @@ describe("Raid Consumables read-only readiness hover", function()
 end)
 
 describe("Raid Consumables secure click contract model (not native execution)", function()
+	it("defaults new and existing characters to read-only without disabling tracking", function()
+		for _, saved in ipairs({ {}, { raidConsumables = { enabled = true, tracked = { [21151] = true } } } }) do
+			local world, ns = setup(saved, true)
+			world:add(21151, 2)
+			ns.SetRaidConsumableTracked(21151, true)
+			ns.SetRaidConsumableEnabled(true)
+			local state = world:refresh()
+			assert.is_false(state.clickToUse)
+			assert.is_true(state.enabled)
+			assert.equals(1, state.total)
+			assert.is_nil(state.action)
+			assert.is_nil(world.named.DoctorsRaidConsumablesTitanClick)
+			world.objects.DoctorsRaidConsumables.OnClick(world.titan, "LeftButton")
+			assert.is_nil(world.uses)
+			assert.is_nil(world.named.DoctorsRaidConsumablesConfirmation)
+		end
+	end)
+
+	it("turning off disarms an item and cancels pending flask confirmation immediately", function()
+		for _, id in ipairs({ 21151, 13512 }) do
+			local world, ns = setup(nil, true)
+			world:add(id, 2); world:goal(id == 13512 and "flask" or "alcohol", id)
+			if id == 13512 then world:click() end
+			assert.is_true(ns.SetRaidConsumableClickToUse(false))
+			local overlay = world.named.DoctorsRaidConsumablesTitanClick
+			assert.is_false(overlay:IsVisible())
+			assert.is_nil(overlay.attributes.type1)
+			assert.is_false(world.named.DoctorsRaidConsumablesConfirmation:IsVisible())
+			assert.is_nil(world.named.DoctorsRaidConsumablesConfirm.attributes.type1)
+			overlay:Fire("PreClick", "LeftButton"); overlay:Fire("OnClick", "LeftButton")
+			local confirm = world.named.DoctorsRaidConsumablesConfirm
+			confirm:Fire("PreClick", "LeftButton"); confirm:Fire("OnClick", "LeftButton")
+			assert.is_nil(world.uses)
+			assert.is_true(ns.RaidConsumableSnapshot().enabled)
+			assert.equals(1, ns.RaidConsumableSnapshot().total)
+		end
+	end)
+
 	it("uses one non-flask item per click, preserves native OnClick and ignores broker consumption", function()
 		local world = setup(nil, true)
 		world:add(21151, 2); world:goal("alcohol", 21151); world:refresh()

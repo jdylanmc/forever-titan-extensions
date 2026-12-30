@@ -114,7 +114,8 @@ local function create()
 	confirm:SetScript("PreClick", function(_, mouse)
 		if InCombatLockdown() then return end
 		local state = ns.RaidConsumableSnapshot(true)
-		if mouse ~= "LeftButton" or not pending or not dialog:IsVisible()
+		if not state or not state.clickToUse or not state.enabled
+			or mouse ~= "LeftButton" or not pending or not dialog:IsVisible()
 			or not sameBounds(bounds, geometry())
 			or not ns.SameRaidConsumableAction(pending, state and state.action) then
 			cancel()
@@ -128,7 +129,7 @@ local function create()
 	overlay:SetScript("PreClick", function(_, mouse)
 		if InCombatLockdown() then return end
 		local state = ns.RaidConsumableSnapshot(true)
-		if not sameBounds(bounds, geometry())
+		if not state or not state.clickToUse or not state.enabled or not sameBounds(bounds, geometry())
 			or not ns.SameRaidConsumableAction(armed, state and state.action) then
 			clear(overlay)
 			cancel()
@@ -169,7 +170,7 @@ local function sync()
 	local selection = state and state.action
 	if pending and (not sameBounds(bounds, rect)
 		or not ns.SameRaidConsumableAction(pending, selection)) then cancel() end
-	if not rect or not state or not state.enabled then
+	if not rect or not state or not state.enabled or not state.clickToUse then
 		cancel()
 		if overlay then clear(overlay); overlay:Hide() end
 		bounds, armed = nil, nil
