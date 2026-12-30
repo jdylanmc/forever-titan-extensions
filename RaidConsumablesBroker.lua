@@ -197,7 +197,7 @@ local function register()
 	local broker = LibStub("LibDataBroker-1.1", true)
 	if not broker then return end
 	object = broker:GetDataObjectByName(NAME) or broker:NewDataObject(NAME, {
-		type = "data source", label = "Doctor's Raid Consumables", icon = 134744, text = "off",
+		type = "data source", label = "Consumables", icon = 134744, text = "off",
 		OnTooltipShow = ns.AddRaidConsumableTooltip,
 		OnClick = function(frame, mouse)
 			if mouse == "RightButton" then ns.ShowRaidConsumableMenu(frame)

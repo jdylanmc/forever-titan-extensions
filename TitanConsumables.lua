@@ -5,7 +5,7 @@ local WATER_ICON = "Interface\\Icons\\INV_Drink_18"
 local entries = {
 	{ kind = "food", name = "ForeverMacroManagerFood", label = "Doctor's Best Food",
 		frameName = "TitanPanelForeverMacroManagerFoodButton" },
-	{ kind = "water", name = "ForeverMacroManagerWater", label = "Doctor's Best Water",
+	{ kind = "water", name = "ForeverMacroManagerWater", label = "Doctor's Best Water", barLabel = "Drinks",
 		frameName = "TitanPanelForeverMacroManagerWaterButton" },
 	{ kind = "bandage", name = "ForeverMacroManagerBandage", label = "Doctor's Best Bandage",
 		frameName = "TitanPanelForeverMacroManagerBandageButton" },
@@ -188,7 +188,7 @@ local function register()
 			-- Titan copies the initial icon while its change callbacks are still gated.
 			local icon, text = display(entry, true)
 			entry.object = library:GetDataObjectByName(entry.name) or library:NewDataObject(entry.name, {
-				type = "data source", label = entry.label, text = text, icon = icon,
+				type = "data source", label = entry.barLabel or entry.label, text = text, icon = icon,
 				OnClick = function(_, mouse)
 					if mouse == "RightButton" then settings(entry)
 					elseif mouse == "LeftButton" then

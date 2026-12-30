@@ -183,6 +183,18 @@ local function setup(withTitan, withLibrary, saved)
 end
 
 describe("Titan consumable startup icons", function()
+	it("uses the short Drinks label while retaining water tooltip branding and other entry labels", function()
+		local world = setup()
+		local object = world:object("water")
+		assert.equals("Drinks", object.label)
+		assert.equals("Drinks: ", object.label .. ": ")
+		assert.equals("Doctor's Best Food", world:object("food").label)
+		assert.equals("Doctor's Best Bandage", world:object("bandage").label)
+		object.OnTooltipShow(world.env.GameTooltip)
+		assert.equals("Doctor's Best Water: selected x25", world.env.GameTooltip.lines[1])
+		assert.equals(159, world.env.GameTooltip.item)
+	end)
+
 	it("uses level-55 mage water artwork at cold registration without creating a consume selection", function()
 		local world = setup(false, false)
 		world.items.water = { enabled = true, count = 0, totalCount = 0 }

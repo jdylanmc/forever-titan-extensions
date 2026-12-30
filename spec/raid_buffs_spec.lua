@@ -94,6 +94,7 @@ describe("Doctor's Raid Buffs", function()
 			local world, ns = setup(nil, true, true)
 			local object = world.objects.DoctorsRaidBuffs
 			assert.equals("Buffs", object.label)
+			assert.equals("Buffs: ", object.label .. ": ")
 			assert.equals("off", object.text)
 			assert.equals(135987, object.icon)
 			local tip = nativeTooltip(world)

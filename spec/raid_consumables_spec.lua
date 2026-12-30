@@ -1311,6 +1311,18 @@ describe("Current-class raid reagent inventory", function()
 end)
 
 describe("Raid Consumables secure click contract model (not native execution)", function()
+	it("uses the short Consumables label while retaining broker identity and tooltip branding", function()
+		local world = setup(nil, true)
+		local object = world.objects.DoctorsRaidConsumables
+		assert.equals("Consumables", object.label)
+		assert.equals("Consumables: ", object.label .. ": ")
+		assert.equals("off", object.text)
+		assert.equals(134744, object.icon)
+		local tip = tooltip(world)
+		object.OnTooltipShow(tip)
+		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
+	end)
+
 	it("defaults new and existing characters to read-only without disabling tracking", function()
 		for _, saved in ipairs({ {}, { raidConsumables = { enabled = true, tracked = { [21151] = true } } } }) do
 			local world, ns = setup(saved, true)

@@ -77,6 +77,9 @@ to normal selection counts; `B` counts the chosen buff item in bags. Icon and
 native tooltip identify the actual action. Disable to restore normal behavior;
 choice persists independently, including when depleted. **All macros stay normal.**
 Show/hide/position entries in Titan's plugin/bar settings.
+Best Water, Raid Buffs and Raid Consumables use the short Titan labels
+**Drinks:**, **Buffs:** and **Consumables:**. Full settings and tooltip names
+remain unchanged; Titan's show-label preference still controls label visibility.
 Left-click a consumable entry to consume outside combat; Raid Buffs requests
 one buff instead. Hide does not disable a helper.
 
