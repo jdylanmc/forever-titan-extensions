@@ -343,6 +343,7 @@ function ns.CreateSettings(parent, prefix, section)
 		help(control, "Per character; off by default. Every flask requires its own consumption confirmation; unknown counts are not zero.")
 	end
 	local raidMessages = {}
+	local raidBuffBlocks, raidBuffStart = {}, nil
 	if not section or section == "raidBuffs" then
 		local raidConfig = ns.InitializeRaidBuffs()
 		check("RaidBuffs", "Enable Doctor's Raid Buffs", function() return raidConfig.enabled end,
@@ -359,8 +360,12 @@ function ns.CreateSettings(parent, prefix, section)
 				function(value) ns.SetRaidBuffProfile(group, value) end,
 				"Choose an explicit role when AUTO cannot resolve a hybrid spec.")
 		end
-		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+		label("Tracked buffs")
+		raidBuffStart = #items
+		local buffState = ns.RaidBuffSnapshot()
+		for _, goal in ipairs(ns.RaidBuffOrderedGoals(buffState.playerClass, buffState.profile)) do
 			local buff = goal
+			local first = #items + 1
 			check("RaidBuffEnabled" .. buff.key, buff.name,
 				function() return raidConfig.buffEnabled[buff.key] end,
 				function(enabled) ns.SetRaidBuffGoalEnabled(buff.key, enabled) end)
@@ -387,9 +392,22 @@ function ns.CreateSettings(parent, prefix, section)
 				ns.SetRaidBuffMessage(buff.key, nil)
 				input:ClearFocus()
 			end)
+			raidBuffBlocks[buff.key] = {}
+			for index = first, #items do
+				raidBuffBlocks[buff.key][#raidBuffBlocks[buff.key] + 1] = items[index]
+			end
 		end
 	end
 	function panel:Refresh()
+		if raidBuffStart then
+			local state, index = ns.RaidBuffSnapshot(), raidBuffStart
+			for _, goal in ipairs(ns.RaidBuffOrderedGoals(state.playerClass, state.profile)) do
+				for _, item in ipairs(raidBuffBlocks[goal.key]) do
+					index = index + 1
+					items[index] = item
+				end
+			end
+		end
 		for key, control in pairs(controls) do
 			if control.options then
 				local value = control.get and control.get() or config[key]

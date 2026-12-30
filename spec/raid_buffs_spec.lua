@@ -1,4 +1,5 @@
 local Wow = require("spec.support.wow")
+local nativeTooltip = require("spec.support.native_tooltip")
 
 local function setup(saved, broker, preserve)
 	local world = Wow.new()
@@ -23,7 +24,9 @@ local function setup(saved, broker, preserve)
 	ns.SpecGearGroupName = function(index) return index == 1 and "Primary" or "Secondary" end
 	ns.AnnouncementNotice = function(message) world.messages[#world.messages + 1] = message end
 	world:load("RaidBuffCatalog.lua")
+	world:load("NativeTooltipColumns.lua")
 	world:load("RaidBuffs.lua")
+	world:load("RaidBuffsTooltip.lua")
 	ns.InitializeRaidBuffs()
 	if not preserve then
 		ns.SetRaidBuffEnabled(true)
@@ -37,7 +40,14 @@ local function setup(saved, broker, preserve)
 	end
 	function world:tooltip()
 		local lines = {}
-		ns.AddRaidBuffTooltip({ AddLine = function(_, line) lines[#lines + 1] = line end })
+		local tip = nativeTooltip(self)
+		ns.AddRaidBuffTooltip(tip)
+		for _, line in ipairs(tip.lines) do lines[#lines + 1] = line.left end
+		for _, row in ipairs(tip.raidBuffAvailabilityRows) do
+			if row:IsShown() then
+				lines[#lines + 1] = row.name.text .. " " .. row.bags.text .. " " .. row.total.text
+			end
+		end
 		return table.concat(lines, "\n")
 	end
 	if broker then
@@ -68,6 +78,266 @@ describe("Doctor's Raid Buffs", function()
 		end
 		world.env.C_UnitAuras.GetAuraDataByIndex = function() error("Never scan group auras") end
 		assert.is_truthy(ns.RaidBuffSnapshot())
+	end)
+
+	local function availability(ns, key)
+		local model = ns.RaidBuffAvailabilitySnapshot()
+		for _, section in ipairs({ "available", "unavailable", "unknown" }) do
+			for _, row in ipairs(model[section]) do
+				if row.goal.key == key then return row, section end
+			end
+		end
+	end
+
+	describe("Raid Buffs read-only availability hover", function()
+		it("uses the short Buffs broker label without changing off status, identity, icon or branded tooltip", function()
+			local world, ns = setup(nil, true, true)
+			local object = world.objects.DoctorsRaidBuffs
+			assert.equals("Buffs", object.label)
+			assert.equals("off", object.text)
+			assert.equals(135987, object.icon)
+			local tip = nativeTooltip(world)
+			object.OnTooltipShow(tip)
+			assert.equals("Doctor's Raid Buffs", tip.lines[1].left)
+			assert.is_table(tip.raidBuffAvailabilityRows[1].bags)
+			assert.is_false(ns.InitializeRaidBuffs().enabled)
+			assert.equals(0, #world.chat)
+		end)
+		it("renders concise native availability sections rather than the old narrative tooltip", function()
+			local world, ns = setup()
+			world.members, world.units.party1 = 1, "PRIEST"
+			local tip = nativeTooltip(world)
+			ns.AddRaidBuffTooltip(tip)
+			local lines = {}
+			for _, line in ipairs(tip.lines) do lines[#lines + 1] = line.left end
+			assert.matches("Available", table.concat(lines, "\n"))
+			assert.matches("Unavailable", table.concat(lines, "\n"))
+			assert.is_not.matches("potential providers", table.concat(lines, "\n"))
+			assert.is_not.matches("cooldown", table.concat(lines, "\n"))
+			assert.equals(5, #tip.raidBuffAvailabilityRows)
+		end)
+		it("partitions enabled compatible goals once and refreshes provider names and group changes", function()
+			local world, ns = setup()
+			world.members = 2
+			world.units.party1, world.units.party2 = "PRIEST", "PRIEST"
+			local model = ns.RaidBuffAvailabilitySnapshot()
+			assert.equals(2, #model.available)
+			assert.equals(3, #model.unavailable)
+			assert.same({ "party1 name", "party2 name" }, availability(ns, "fortitude").providers)
+			local seen = {}
+			for _, section in ipairs({ model.available, model.unavailable }) do
+				for _, row in ipairs(section) do
+					assert.is_nil(seen[row.goal.key]); seen[row.goal.key] = true
+				end
+			end
+			world.env.UnitName = function(unit) return unit == "player" and "Doctor" or "Changed " .. unit end
+			assert.same({ "Changed party1", "Changed party2" }, availability(ns, "spirit").providers)
+			world.units.party2 = "MAGE"
+			assert.equals("available", select(2, availability(ns, "intellect")))
+			world.raid, world.members = true, 2
+			world.units.raid1, world.units.raid2 = "DRUID", "PALADIN"
+			assert.equals("unavailable", select(2, availability(ns, "fortitude")))
+			assert.equals("available", select(2, availability(ns, "mark")))
+			assert.equals(0, #world.chat)
+		end)
+
+		it("includes self even solo, without changing own-class counts, toggles or requests", function()
+			local world, ns = setup()
+			world.units.player, world.party = "PRIEST", false
+			assert.same({ "Yourself" }, availability(ns, "fortitude").providers)
+			assert.equals("available", select(2, availability(ns, "spirit")))
+			assert.equals("unavailable", select(2, availability(ns, "intellect")))
+			assert.is_nil(world:row("fortitude"))
+			assert.equals(0, ns.RaidBuffSnapshot().missing)
+			assert.is_false(ns.RequestNextRaidBuff())
+			ns.SetRaidBuffGoalEnabled("fortitude", false)
+			assert.is_nil(availability(ns, "fortitude"))
+			assert.is_false(ns.InitializeRaidBuffs().buffEnabled.fortitude)
+			assert.equals(0, #world.chat)
+		end)
+
+		it("labels the actual raid player once by GUID without deriving an unknown player class from the roster", function()
+			local world, ns = setup()
+			world.raid, world.members, world.units.player = true, 3, "PRIEST"
+			world.units.raid1, world.units.raid2, world.units.raid3 = "PRIEST", "PRIEST", "PRIEST"
+			world.env.UnitGUID = function(unit) return unit == "raid2" and "Other" or "Player" end
+			world.env.UnitName = function(unit) return unit end
+			assert.same({ "Yourself", "raid2" }, availability(ns, "fortitude").providers)
+			assert.is_nil(world:row("fortitude"))
+			world.units.player = nil
+			assert.equals(0, #ns.RaidBuffAvailabilitySnapshot().available)
+			assert.is_false(ns.RequestNextRaidBuff())
+		end)
+
+		it("never treats unreadable class or roster as proof of availability or absence", function()
+			local world, ns = setup()
+			world.members, world.units.party1 = 1, nil
+			assert.equals("unknown", select(2, availability(ns, "fortitude")))
+			assert.equals(0, #ns.RaidBuffAvailabilitySnapshot().unavailable)
+			world.units.player = nil
+			local model = ns.RaidBuffAvailabilitySnapshot()
+			assert.equals(0, #model.available); assert.equals(0, #model.unavailable)
+			assert.matches("Class: Unknown", world:tooltip())
+			assert.is_false(ns.RequestNextRaidBuff())
+		end)
+
+		it("colors actual aura duration boundaries, expired, permanent and restricted states safely", function()
+			local world, ns = setup()
+			world.now = 100
+			for _, case in ipairs({
+				{ duration = 3600, remaining = 600, color = "00ff00" },
+				{ duration = 3600, remaining = 599, color = "ff8000" },
+				{ duration = 100, remaining = 33, color = "00ff00" },
+				{ duration = 100, remaining = 32.99, color = "ff8000" },
+				{ duration = 100, remaining = 0, color = "ff0000" },
+			}) do
+				world.auras[1243] = { spellId = 1243, duration = case.duration, expirationTime = world.now + case.remaining }
+				assert.equals(case.color, availability(ns, "fortitude").color)
+			end
+			world:aura(1243, 0)
+			assert.equals("00ff00", availability(ns, "fortitude").color)
+			world:aura(1243, 700)
+			assert.equals("808080", availability(ns, "fortitude").color)
+			local secret = {}; world.secrets[secret] = true
+			world.auras[1243].duration = secret
+			assert.equals("808080", availability(ns, "fortitude").color)
+			world.auras[1243].expirationTime = secret
+			assert.equals("unknown", availability(ns, "fortitude").status)
+			world.auras = {}; world.auraSecrets[1243] = true
+			assert.equals("808080", availability(ns, "fortitude").color)
+			ns.SetRaidBuffEnabled(false)
+			assert.equals("unknown", availability(ns, "mark").status)
+			assert.equals("808080", availability(ns, "mark").color)
+		end)
+
+		it("keeps every unavailable cell gray even for a currently active buff", function()
+			local world, ns = setup()
+			world.members, world.units.party1 = 1, "WARRIOR"
+			world:aura(1243)
+			local row, section = availability(ns, "fortitude")
+			assert.equals("active", row.status); assert.equals("unavailable", section)
+			assert.equals("808080", row.color)
+			local tip = nativeTooltip(world)
+			ns.AddRaidBuffTooltip(tip)
+			for _, display in ipairs(tip.raidBuffAvailabilityRows) do
+				for _, cell in ipairs({ "name", "bags", "total" }) do assert.matches("|cff808080", display[cell].text) end
+				assert.same({ 128 / 255, 128 / 255, 128 / 255 }, display.icon.tint)
+			end
+		end)
+
+		it("reuses native columns, updates countdown while hovered and stops on hide or foreign reuse", function()
+			local world, ns = setup()
+			world.auras[1243] = { spellId = 1243, duration = 3600, expirationTime = 600 }
+			local tip = nativeTooltip(world)
+			tip:SetOwner(world.env.UIParent, "ANCHOR_BOTTOM")
+			tip:SetScale(0.8); tip:SetMinimumWidth(72, true)
+			ns.AddRaidBuffTooltip(tip)
+			local first, second = tip.raidBuffAvailabilityRows[1], tip.raidBuffAvailabilityRows[2]
+			assert.matches("|cff00ff00", first.name.text)
+			assert.same({ 0, 1, 0 }, first.icon.tint)
+			assert.equals("LEFT", first.name.align); assert.equals("RIGHT", first.bags.align)
+			assert.equals(first.total:GetRight(), second.total:GetRight())
+			assert.equals(first.bags:GetRight(), second.bags:GetRight())
+			assert.equals(12, first.total:GetLeft() - first.bags:GetRight())
+			assert.equals(0.8, tip:GetEffectiveScale())
+			assert.equals(world.env.UIParent, tip:GetOwner())
+			world.now = 1; world:tick(1)
+			assert.equals(first, tip.raidBuffAvailabilityRows[1])
+			assert.matches("|cffff8000", first.name.text)
+			assert.same({ 1, 128 / 255, 0 }, first.icon.tint)
+			assert.matches("9:59", first.total.text)
+			ns.SetRaidBuffGoalEnabled("fortitude", false)
+			assert.is_not.matches("Fortitude", tip.raidBuffAvailabilityRows[1].name.text)
+			ns.SetRaidBuffGoalEnabled("wisdom", false)
+			for _, display in ipairs(tip.raidBuffAvailabilityRows) do
+				if display:IsShown() then assert.is_not.matches("Wisdom", display.name.text) end
+			end
+			tip:Hide()
+			assert.is_false(first:IsShown())
+			assert.equals(72, tip:GetMinimumWidth())
+			for _, frame in ipairs(world.frames) do assert.is_nil(frame.scripts.OnUpdate) end
+			tip:Show(); ns.AddRaidBuffTooltip(tip); tip:ClearLines(); tip:AddLine("Other tooltip")
+			world:tick(2)
+			assert.equals(1, #tip.lines); assert.equals("Other tooltip", tip.lines[1].left)
+			assert.equals(0, #world.chat)
+		end)
+
+		it("resolves icons only through verified catalog IDs and native textures with safe fallback", function()
+			local world, ns = setup()
+			world.env.C_Spell.GetSpellTexture = function(id) return id == 1243 and 135987 or nil end
+			local tip = nativeTooltip(world)
+			ns.AddRaidBuffTooltip(tip)
+			assert.equals(135987, tip.raidBuffAvailabilityRows[1].icon.texture)
+			local secret = {}; world.secrets[secret] = true
+			world.env.C_Spell.GetSpellTexture = function() return secret end
+			ns.AddRaidBuffTooltip(tip)
+			assert.equals(134400, tip.raidBuffAvailabilityRows[1].icon.texture)
+		end)
+	end)
+
+	describe("Restoration druid blessing capacity", function()
+		it("prioritizes Wisdom then Kings using distinct paladins, not one-per-class for priests", function()
+			local world, ns = setup()
+			world.units.player, world.members = "DRUID", 2
+			world.units.party1, world.units.party2 = "PALADIN", "PRIEST"
+			ns.SetRaidBuffProfile(1, "HEALER")
+			assert.equals("available", select(2, availability(ns, "wisdom")))
+			assert.equals("unavailable", select(2, availability(ns, "kings")))
+			assert.is_false(world:row("kings").eligible)
+			assert.equals("available", select(2, availability(ns, "fortitude")))
+			assert.equals("available", select(2, availability(ns, "spirit")))
+			world.units.party2 = "PALADIN"
+			local model = ns.RaidBuffAvailabilitySnapshot()
+			assert.equals("wisdom", model.available[#model.available - 1].goal.key)
+			assert.equals("kings", model.available[#model.available].goal.key)
+			assert.is_true(world:row("kings").eligible)
+			ns.SetRaidBuffGoalEnabled("wisdom", false)
+			world.members = 1
+			assert.is_nil(availability(ns, "wisdom"))
+			assert.equals("available", select(2, availability(ns, "kings")))
+		end)
+
+		it("deduplicates GUIDs or names and recomputes capacity on raid roster changes", function()
+			local world, ns = setup()
+			world.units.player, world.raid, world.members = "DRUID", true, 3
+			world.units.raid1, world.units.raid2, world.units.raid3 = "DRUID", "PALADIN", "PALADIN"
+			world.env.UnitGUID = function(unit)
+				return (unit == "player" or unit == "raid1") and "Druid" or "Paladin"
+			end
+			ns.SetRaidBuffProfile(1, "HEALER")
+			assert.equals("unavailable", select(2, availability(ns, "kings")))
+			world.env.UnitGUID = function(unit) return unit end
+			assert.equals("available", select(2, availability(ns, "kings")))
+			world.env.UnitGUID = nil
+			world.env.UnitName = function(unit) return unit == "player" and "Doctor" or "Duplicate" end
+			assert.equals("unavailable", select(2, availability(ns, "kings")))
+			world.members = 2
+			world:event("GROUP_ROSTER_UPDATE")
+			assert.equals("unavailable", select(2, availability(ns, "kings")))
+		end)
+
+		it("never alternates overwriting blessings from one paladin and retains other roles and own-class exclusion", function()
+			local world, ns = setup()
+			world.units.player, world.members, world.units.party1 = "DRUID", 1, "PALADIN"
+			ns.SetRaidBuffProfile(1, "HEALER")
+			assert.is_true(ns.RequestNextRaidBuff())
+			assert.matches("Wisdom", world.chat[1].message)
+			world:aura(19742)
+			world.now = 3
+			assert.is_false(ns.RequestNextRaidBuff())
+			world.units.party2, world.members = "PALADIN", 2
+			assert.is_true(ns.RequestNextRaidBuff())
+			assert.matches("Kings", world.chat[2].message)
+			ns.SetRaidBuffProfile(1, "CASTER")
+			assert.is_nil(world:row("kings"))
+			ns.SetRaidBuffProfile(1, "TANK")
+			assert.is_nil(world:row("wisdom"))
+			assert.is_truthy(world:row("kings"))
+			world.units.player = "PALADIN"; ns.SetRaidBuffProfile(1, "HEALER")
+			assert.is_nil(world:row("wisdom"))
+			assert.is_nil(world:row("kings"))
+			assert.is_false(ns.RequestNextRaidBuff())
+		end)
 	end)
 
 	it("never reports restricted, erroring, absent API or malformed auras as missing", function()
@@ -118,7 +388,7 @@ describe("Doctor's Raid Buffs", function()
 		world.units.party2 = "DRUID"
 		assert.equals(2, ns.RaidBuffSnapshot().missing)
 		assert.same({ "party2 name", "party4 name" }, world:row("mark").providers)
-		assert.matches("potential providers", world:tooltip())
+		assert.matches("Available", world:tooltip())
 		assert.equals(0, #world.chat)
 	end)
 
@@ -140,7 +410,7 @@ describe("Doctor's Raid Buffs", function()
 		ns.SetRaidBuffProfile(1, "AUTO")
 		assert.is_nil(ns.RaidBuffSnapshot().profile)
 		assert.equals(1, #ns.RaidBuffSnapshot().goals)
-		assert.matches("Role%-specific coverage unavailable", world:tooltip())
+		assert.matches("Role: Unknown", world:tooltip())
 		world.units.player = "MAGE"
 		assert.equals("CASTER", ns.RaidBuffSnapshot().profile)
 		world.units.player = "WARRIOR"
@@ -192,7 +462,7 @@ describe("Doctor's Raid Buffs", function()
 		local sent, message = ns.RequestNextRaidBuff()
 		assert.is_false(sent); assert.matches("pending cooldown", message)
 		assert.equals(2, ns.RaidBuffSnapshot().missing)
-		assert.matches("request pending", world:tooltip())
+		assert.matches("Missing", world:tooltip())
 		world.now = 30
 		assert.is_true(ns.RequestNextRaidBuff())
 		assert.matches("Power Word: Fortitude", world.chat[3].message)
@@ -292,11 +562,14 @@ describe("Doctor's Raid Buffs", function()
 	it("exposes bar/tooltip status and sends only from actual left-click dispatch", function()
 		local world, ns = setup(nil, true)
 		local object = world.objects.DoctorsRaidBuffs
+		assert.equals("Buffs", object.label)
+		assert.equals(135987, object.icon)
+		assert.equals(ns.AddRaidBuffTooltip, object.OnTooltipShow)
 		assert.equals("5 missing", object.text)
 		world.auraSecrets[1243] = true
 		world:event("UNIT_AURA", "player")
 		assert.matches("aura unknown", object.text)
-		ns.AddRaidBuffTooltip({ AddLine = function() end })
+		ns.AddRaidBuffTooltip(nativeTooltip(world))
 		object.OnClick(nil, "RightButton")
 		assert.equals("raidBuffs", world.openedTab)
 		assert.equals(0, #world.chat)
@@ -422,11 +695,11 @@ describe("Doctor's Raid Buffs", function()
 		world.units.player = "DRUID"
 		world:event("GROUP_ROSTER_UPDATE")
 		assert.equals("4 missing", object.text)
-		assert.is_not.matches("Mark of the Wild:", world:tooltip())
+		assert.matches("Mark of the Wild", world:tooltip())
 		world.units.player = nil
 		world:tick(1)
 		assert.equals("Class unknown", object.text)
-		assert.matches("Player class unknown", world:tooltip())
+		assert.matches("Class: Unknown", world:tooltip())
 		world.units.player = "MAGE"
 		world:event("PLAYER_ENTERING_WORLD")
 		assert.equals("4 missing", object.text)

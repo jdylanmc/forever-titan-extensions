@@ -23,9 +23,11 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   Unknown auras fail closed; potions, runes, utility and unverified weapon
   enchants are inventory-only. [Configuration, sources and acceptance](docs/raid-consumables.md).
 - **Doctor's Raid Buffs**: opt-in player-only long-duration class-buff checks.
-  Shows missing buffs and potential provider classes in your current group.
+  Hover separates Available and Unavailable tracked buffs in aligned native
+  columns, with current provider names, player aura status and freshness colors.
   Per-buff toggles default on; disabled and own-class buffs never count or
   request. Unknown player class blocks requests without using cached identity.
+  Own-class buffs may appear Available as **Yourself**, without becoming requests.
   Each click requests the next missing buff in raid/party chat, with exact
   per-buff messages, pending rotation and cooldowns. Unknown auras/roles are
   explicit; no automatic requests. [Roles, sources and acceptance](docs/raid-buffs.md).

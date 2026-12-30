@@ -22,7 +22,7 @@ local function register()
 	local broker = LibStub("LibDataBroker-1.1", true)
 	if not broker then return end
 	object = broker:GetDataObjectByName("DoctorsRaidBuffs") or broker:NewDataObject("DoctorsRaidBuffs", {
-		type = "data source", label = "Doctor's Raid Buffs", icon = 135987, text = "off",
+		type = "data source", label = "Buffs", icon = 135987, text = "off",
 		OnTooltipShow = ns.AddRaidBuffTooltip,
 		OnClick = function(_, mouse)
 			if mouse == "RightButton" then ns.ShowRaidBuffMenu()

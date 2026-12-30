@@ -12,7 +12,7 @@ read_globals = {
 	"GetInventoryItemID", "IconDataProviderIconType", "hooksecurefunc",
 	"issecretvalue", "GetTime", "DEFAULT_CHAT_FRAME", "IsInRaid", "IsInGroup",
 	"C_ChatInfo", "Settings", "UnitClass",
-	"UnitName", "UnitGroupRolesAssigned", "GetNumGroupMembers", "GetNumSubgroupMembers",
+	"UnitName", "UnitGUID", "UnitGroupRolesAssigned", "GetNumGroupMembers", "GetNumSubgroupMembers",
 	"GetChannelName",
 	"LibForeverThemes",
 	"Constants", "GetNumMacros", "GetMacroInfo", "CreateMacro", "DeleteMacro", "C_Macro",

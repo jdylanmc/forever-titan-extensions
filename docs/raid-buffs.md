@@ -1,6 +1,7 @@
 # Doctor's Raid Buffs
 
-Independent Titan broker `DoctorsRaidBuffs`, named **Doctor's Raid Buffs**.
+Independent Titan broker `DoctorsRaidBuffs`, with Titan label **Buffs**
+(Titan supplies the colon). Settings and tooltip retain **Doctor's Raid Buffs**.
 Off by default. `/dte` → **Raid Buffs** opens its dedicated settings tab.
 Titan right-click opens that tab directly, without a context menu or separate editor.
 Character-specific enable, per-buff toggles, messages and Primary/Secondary profiles persist in
@@ -17,26 +18,58 @@ Your own class's buff families are excluded, not treated as group dependencies:
 druids never request Mark/Gift of the Wild; priests never request Fortitude/Spirit;
 mages never request Intellect/Brilliance; paladins never request the listed blessings.
 This class-wide exclusion does not guess your known spells or talents.
-Hover also shows enabled, compatible other-class goals
-without a provider, active/unknown status, provider names and pending requests.
+Hover uses the same native three-column renderer as Raid Consumables:
+icon/buff, provider names, and the player's aura status or remaining `m:ss`.
+**Available** means class-potential coverage in the current party/raid, not
+verified spell knowledge. It includes **Yourself**, even outside a group,
+for enabled compatible own-class families; those families still never count
+or request. **Unavailable** contains compatible tracked goals without a
+provider or without another paladin's blessing capacity. All its cells are
+gray, even if the player still has an active aura. Incomplete roster data
+uses **Unknown** instead of falsely declaring absent classes unavailable.
+Unreadable player class and unresolved role use short Unknown labels.
+Provider lists show up to three names and a remaining-name count.
+
+Available buff names/status are green for permanent active auras or sufficient
+verified remaining duration, orange below the threshold, and red only for
+verified missing auras. Buffs with an actual duration of at least one hour use
+a ten-minute threshold (600 seconds is green, 599 is orange); shorter buffs
+use 33% of their actual duration. Unreadable duration/expiration is neutral
+gray, never guessed fresh or missing. Countdown updates run once per second
+only while this tooltip is shown; hide/clear removes the update handler.
+The overall plugin toggle does not change tracked interests; while off,
+the hover retains availability rows but shows neutral unknown aura status.
 
 - All roles: Power Word: Fortitude and Mark of the Wild.
 - Caster/healer: Arcane Intellect, Divine Spirit and Blessing of Wisdom.
 - Melee: Blessing of Might.
 - Tank: Blessing of Kings.
-- Only **one** blessing goal is chosen, even with several paladins; this avoids
-  requesting incompatible blessings from the same potential provider.
+- Existing role choices retain one blessing, except an explicitly selected
+  HEALER profile on a currently identified druid: Wisdom is preferred, then
+  Kings. No talent/spec inference or broad optimal-profile mapping is added.
+- One paladin can provide one blessing per target: only the first tracked
+  compatible blessing is Available/requestable. Two distinct paladins permit
+  both Wisdom and Kings for that druid. Disabled Wisdom promotes Kings.
+  GUIDs, or observed names when GUIDs are unreadable, deduplicate roster entries.
+  Single priests can still provide both Fortitude and Spirit.
+  This is deterministic potential-capacity allocation, not caster assignment:
+  no spellbook or aura-caster identity is inferred and no individual whispers
+  are added. Native party/raid chat cannot guarantee which paladin responds.
 - Every listed single/group rank satisfies the same goal, regardless of rank
   strength. An active readable equivalent wins over unknown other equivalents.
 
 The **Raid Buffs** tab contains the overall enable checkbox, native Primary/Secondary
-profile selectors and one on/off checkbox for every listed buff. Each buff
+profile selectors and **Tracked buffs**, the existing on/off checkboxes for
+every listed buff. They filter both hover sections and requests; no second
+interest selector or migration is added. Each buff
 defaults on, preserving existing enabled-buff behavior;
 the broker itself remains off by default. Disabled buffs are excluded from
 goals, missing counts, unknown-aura counts and requests. There is no separate
 missing-percentage metric. Re-enabling restores tracking subject to class,
 role and current composition, without changing its exact message or cooldown.
-Own-class toggles remain saved but cannot override own-class exclusion.
+Own-class toggles remain saved but cannot override own-class request exclusion.
+Settings, hover and request rotation put Wisdom before Kings for an explicitly
+selected druid HEALER profile, preserving other buff order and message drafts.
 Existing saved messages, overall enable and role profiles are preserved;
 new explicit per-buff flags live in `raidBuffs.buffEnabled`.
 
@@ -119,6 +152,13 @@ live Forever tooltip endpoint. The linked Unit documentation permits
 `UnitClass` to return nothing and exposes `classFilename` separately from
 localized `className`; unknown identity is not inferred from roster or profile.
 
+Blessing capacity rechecked **2026-12-30** directly against the Forever
+[Wisdom](https://nether.wowhead.com/forever/tooltip/spell/19742) and
+[Kings](https://nether.wowhead.com/forever/tooltip/spell/20217) records.
+Both explicitly say a player may have only one Blessing per Paladin at a time.
+Distinct current paladins therefore supply potential concurrent capacity;
+their known spells, aura caster assignment and actual response remain unverified.
+
 Each rank below was fetched from the live Forever endpoint
 `https://nether.wowhead.com/forever/tooltip/spell/<ID>`. Every record names the
 listed class buff and **one hour** duration. Each group version explicitly
@@ -169,10 +209,20 @@ After independent integrated review and authorized installation:
    retries under restrictions, and no duplicate buff within thirty seconds.
 6. Verify unchanged Raid Consumables, Best Food/Water/Bandage, spec swapping,
    user macros and bindings; check native errors/taint logs.
-7. On a druid, verify Mark/Gift never appears among goals or requests, including
+7. On a druid, verify Mark/Gift appears as Yourself in Available when tracked
+   but never appears among counted goals or requests, including
    with another druid present. Repeat with priest, mage and paladin families.
 8. Right-click the Raid Buffs Titan entry and confirm the dedicated tab opens,
    without a context menu. Toggle each buff off/on inline and edit/save/reset
    its message. Check that drafts survive status refreshes and tab navigation.
    Check counts, no disabled requests, preserved messages/profiles after reload
    and fail-closed behavior while player class is unavailable.
+9. On a druid with HEALER selected, verify Wisdom above Kings. With one paladin,
+   Kings stays gray below Unavailable and is never requested; with two distinct
+   paladins, both are Available. Disable Wisdom and verify Kings moves up.
+   Check one priest can provide Fortitude and Spirit. Native response/caster
+   assignment and simultaneous blessing delivery remain in-game checks.
+10. Leave the tooltip open across the 10:00 boundary: green becomes orange.
+    Verify shorter actual durations use 33%, missing is red, unknown is neutral,
+    and all Unavailable rows remain gray. Check scaled/screen-edge alignment,
+    roster/toggle redraws, native tooltip reuse and hide without stale cells.

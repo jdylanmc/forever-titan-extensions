@@ -51,6 +51,7 @@ local function setup(saved, broker)
 	world:load("RaidConsumableCatalog.lua")
 	world:load("RaidConsumablePresets.lua")
 	world:load("RaidReagentCatalog.lua")
+	world:load("NativeTooltipColumns.lua")
 	world:load("RaidConsumables.lua")
 	ns.InitializeRaidConsumables()
 	if not broker then return world, ns end

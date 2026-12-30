@@ -108,16 +108,29 @@ local function composition()
 	if not raid then units[1] = "player" end
 	for index = 1, count do units[#units + 1] = (raid and "raid" or "party") .. index end
 	local unknown = false
+	local seen = {}
+	local selfProvider
+	local playerGUID, playerName = call(UnitGUID, "player"), call(UnitName, "player")
 	for _, unit in ipairs(units) do
 		local class = playerClass(unit)
 		if not class then unknown = true
 		else
 			classes[class] = classes[class] or {}
 			local name = call(UnitName, unit)
-			classes[class][#classes[class] + 1] = text(name) and name or unit
+			local guid = call(UnitGUID, unit)
+			local identity = text(guid) and guid or text(name) and class .. ":" .. name or unit
+			if not seen[identity] then
+				seen[identity] = text(name) and name or unit
+				classes[class][#classes[class] + 1] = seen[identity]
+			end
+			if unit == "player" or (text(guid) and text(playerGUID) and guid == playerGUID)
+				or ((not text(guid) or not text(playerGUID))
+					and text(name) and text(playerName) and name == playerName) then
+				selfProvider = { class = class, name = seen[identity] }
+			end
 		end
 	end
-	return raid and "RAID" or "PARTY", classes, unknown
+	return raid and "RAID" or "PARTY", classes, unknown, selfProvider
 end
 
 local function profile(class)
@@ -144,38 +157,55 @@ local function readAura(spell)
 		or not number(value.expirationTime) then return "unknown" end
 	local now = call(GetTime)
 	if not number(now) then return "unknown" end
-	return (value.expirationTime == 0 or value.expirationTime > now) and "active" or "missing"
+	return (value.expirationTime == 0 or value.expirationTime > now) and "active" or "missing", value
 end
 
 local function auraState(goal)
 	local unknown = false
 	for _, spell in ipairs(goal.spells) do
-		local state = readAura(spell)
-		if state == "active" then return "active" end
+		local state, aura = readAura(spell)
+		if state == "active" then return "active", aura end
 		if state == "unknown" then unknown = true end
 	end
 	return unknown and "unknown" or "missing"
 end
 
-local function compatible(goal, selected)
+local function compatible(goal, selected, class)
+	if class == "DRUID" and selected == "HEALER" and goal.key == "kings" then return true end
 	if goal.profile then return goal.profile == selected end
 	if goal.mana then return selected == "CASTER" or selected == "HEALER" end
 	return true
 end
 
+function ns.RaidBuffOrderedGoals(class, selected)
+	local ordered = {}
+	local resto = class == "DRUID" and selected == "HEALER"
+	for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
+		if not resto or goal.key ~= "kings" then ordered[#ordered + 1] = goal end
+	end
+	if resto then ordered[#ordered + 1] = goalByKey("kings") end
+	return ordered
+end
+
 function ns.RaidBuffSnapshot()
 	ns.InitializeRaidBuffs()
-	local channel, classes, groupUnknown = composition()
+	local channel, classes, groupUnknown, selfProvider = composition()
 	local class = playerClass("player")
 	local selected, coverage, group = profile(class)
 	local state = { enabled = config.enabled, channel = channel, groupUnknown = groupUnknown,
 		playerClass = class, playerClassUnknown = class == nil,
-		profile = selected, coverage = coverage, group = group, goals = {}, missing = 0, unknown = 0 }
-	for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
-		if class and goal.class ~= class and config.buffEnabled[goal.key] and compatible(goal, selected) then
+		profile = selected, coverage = coverage, group = group, goals = {}, missing = 0, unknown = 0,
+		providerClasses = classes, selfProvider = selfProvider }
+	local blessings = 0
+	for _, goal in ipairs(ns.RaidBuffOrderedGoals(class, selected)) do
+		if class and goal.class ~= class and config.buffEnabled[goal.key] and compatible(goal, selected, class) then
 			local providers = classes[goal.class] or {}
 			local status = auraState(goal)
 			local eligible = #providers > 0 and channel ~= nil and not groupUnknown
+			if goal.class == "PALADIN" then
+				blessings = blessings + 1
+				eligible = eligible and blessings <= #providers
+			end
 			local row = { goal = goal, providers = providers, status = status, eligible = eligible }
 			state.goals[#state.goals + 1] = row
 			if eligible and status == "missing" then state.missing = state.missing + 1 end
@@ -194,10 +224,11 @@ function ns.RequestNextRaidBuff()
 	local now = call(GetTime)
 	if not number(now) then return false, "Clock unavailable; no request sent." end
 	if lastAttempt and now - lastAttempt < GLOBAL_SECONDS then return false, "Request cooldown (3 seconds)." end
-	local count = #ns.RAID_BUFF_GOALS
+	local ordered = ns.RaidBuffOrderedGoals(state.playerClass, state.profile)
+	local count = #ordered
 	for offset = 0, count - 1 do
 		local index = (nextIndex + offset - 1) % count + 1
-		local goal = ns.RAID_BUFF_GOALS[index]
+		local goal = ordered[index]
 		for _, row in ipairs(state.goals) do
 			if row.goal == goal and row.eligible and row.status == "missing"
 				and (not pending[goal.key] or now - pending[goal.key] >= BUFF_SECONDS) then
@@ -226,27 +257,48 @@ function ns.RequestNextRaidBuff()
 	return false, "No eligible missing buffs; absent provider classes are not requested."
 end
 
-function ns.AddRaidBuffTooltip(tooltip)
+function ns.RaidBuffAvailabilitySnapshot()
 	local state = ns.RaidBuffSnapshot()
-	tooltip:AddLine("Doctor's Raid Buffs")
-	tooltip:AddLine(not state.enabled and "Disabled" or state.playerClassUnknown and "Player class unknown"
-		or state.groupUnknown and "Group composition unknown"
-		or not state.channel and "No party or raid" or state.missing .. " eligible missing buffs")
-	tooltip:AddLine("Player only; potential providers by class, not verified spell knowledge.")
-	tooltip:AddLine("Disabled and own-class buffs are excluded; player class: " .. (state.playerClass or "unknown"))
-	tooltip:AddLine("Profile: " .. (state.profile or "Unsupported / unknown")
-		.. "; spec group: " .. tostring(state.group or "unknown"))
-	if state.coverage then tooltip:AddLine(state.coverage, 1, 1, 1, true) end
-	local now = call(GetTime)
-	for _, row in ipairs(state.goals) do
-		local requested = pending[row.goal.key]
-		local waiting = requested and number(now) and now - requested < BUFF_SECONDS
-		tooltip:AddLine(row.goal.name .. ": " .. row.status
-			.. (waiting and " (request pending)" or "") .. " — potential providers: "
-			.. (#row.providers > 0 and table.concat(row.providers, ", ") or "none observed"), 1, 1, 1, true)
+	local classes = state.providerClasses
+	local model = { state = state, available = {}, unavailable = {}, unknown = {} }
+	if state.playerClassUnknown then return model end
+	local own = classes[state.playerClass] or {}
+	classes[state.playerClass] = own
+	local found = false
+	for index, name in ipairs(own) do
+		if state.selfProvider and state.selfProvider.class == state.playerClass
+			and name == state.selfProvider.name then own[index], found = "Yourself", true end
 	end
-	tooltip:AddLine("One request per left-click: RAID in raids, otherwise PARTY. 3s global / 30s per buff.")
-	tooltip:AddLine("Right-click opens the Raid Buffs settings tab: enable, tracked buffs, profiles and exact messages.")
+	if not found then own[#own + 1] = "Yourself" end
+	local now = call(GetTime)
+	local blessings = 0
+	for _, goal in ipairs(ns.RaidBuffOrderedGoals(state.playerClass, state.profile)) do
+		if config.buffEnabled[goal.key] and compatible(goal, state.profile, state.playerClass) then
+			local providers = classes[goal.class] or {}
+			local status, aura = auraState(goal)
+			if not state.enabled then status, aura = "unknown", nil end
+			local row = { goal = goal, providers = providers, status = status, color = "808080" }
+			if status == "missing" then row.color = "ff0000"
+			elseif status == "active" and aura then
+				if aura.expirationTime == 0 then row.color = "00ff00"
+				elseif number(now) and number(aura.duration) and aura.duration > 0 then
+					row.remaining = math.max(0, aura.expirationTime - now)
+					local threshold = aura.duration >= 3600 and 600 or aura.duration * 0.33
+					row.color = row.remaining >= threshold and "00ff00" or "ff8000"
+				end
+			end
+			local capacity = true
+			if goal.class == "PALADIN" then
+				blessings = blessings + 1
+				capacity = blessings <= #providers
+			end
+			local section = #providers > 0 and capacity and model.available
+				or state.groupUnknown and model.unknown or model.unavailable
+			if section ~= model.available then row.color = "808080" end
+			section[#section + 1] = row
+		end
+	end
+	return model
 end
 
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",

@@ -18,9 +18,11 @@ FoodBuffs.lua
 RaidConsumableCatalog.lua
 RaidConsumablePresets.lua
 RaidReagentCatalog.lua
+NativeTooltipColumns.lua
 RaidConsumables.lua
 RaidBuffCatalog.lua
 RaidBuffs.lua
+RaidBuffsTooltip.lua
 SpecGear.lua
 Settings.lua
 SmartTooltip.lua

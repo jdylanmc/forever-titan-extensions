@@ -34,6 +34,30 @@ local function visible(world, name)
 end
 
 describe("Doctor's tabbed settings", function()
+	it("uses existing tracked toggles and reorders restoration blessings without replacing preferences or drafts", function()
+		local world, ns, rows = setup()
+		select(rows, "Raid Buffs")
+		world.env.UnitClass = function() return "Druid", "DRUID" end
+		world.env.C_SpecializationInfo.GetActiveSpecGroup = function() return 1 end
+		local wisdom = world.named.DoctorsTitanExtensionsRaidBuffEnabledwisdom
+		local kings = world.named.DoctorsTitanExtensionsRaidBuffEnabledkings
+		local panel = wisdom.parent
+		local input = world.named.DoctorsTitanExtensionsRaidBuffMessagewisdom
+		ns.SetRaidBuffGoalEnabled("wisdom", false)
+		input:SetText("Unsaved draft")
+		ns.SetRaidBuffProfile(1, "HEALER")
+		panel:Layout(500)
+		assert.is_true(wisdom:GetTop() > kings:GetTop())
+		assert.is_false(ns.InitializeRaidBuffs().buffEnabled.wisdom)
+		assert.equals("Unsaved draft", input:GetText())
+		local found = false
+		for _, child in ipairs(panel.children) do if child.text == "Tracked buffs" then found = true end end
+		assert.is_true(found)
+		ns.SetRaidBuffProfile(1, "TANK")
+		panel:Layout(500)
+		assert.is_true(kings:GetTop() > wisdom:GetTop())
+		assert.equals("Unsaved draft", input:GetText())
+	end)
 	it("exposes every function in a real native tab without mixing controls", function()
 		local world, _, rows = setup()
 		assert.is_true(#rows >= 2)
