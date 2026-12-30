@@ -51,7 +51,7 @@ until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain
 per character. Raid Consumables contains its flat **My Raid Consumables**
 checklist, class/spec selectors and replacement preview directly in the tab.
-A separate **Enable click-to-use** checkbox controls consumption without changing
+A separate **Left-click uses consumables** checkbox controls consumption without changing
 inventory tracking or checked items.
 Preset apply replaces checked items only after confirmation, keeps optional and
 situational choices unchecked and does not enable the plugin.

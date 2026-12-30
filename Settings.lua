@@ -43,7 +43,7 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		function(self) ns.SetRaidConsumableEnabled(self:GetChecked() == true) end)
 	help(enabled.object, "Per character; off by default. Track checked items in bags and the cached character bank.")
 	items[#items + 1] = enabled
-	local clickToUse = checkbox("RaidConsumablesClickToUse", "Enable click-to-use", function(self)
+	local clickToUse = checkbox("RaidConsumablesClickToUse", "Left-click uses consumables", function(self)
 		ns.SetRaidConsumableClickToUse(self:GetChecked() == true)
 		panel:Refresh()
 	end)
@@ -123,7 +123,7 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		clickToUse.object:SetChecked(config and config.clickToUse == true)
 		clickToUse.object:SetEnabled(clickAvailable and not InCombatLockdown())
 		help(clickToUse.object, clickAvailable
-			and "Allow Titan clicks to consume tracked items. Inventory tracking is independent; flasks still require confirmation."
+			and "Off: inventory only. On: left-click may consume an item."
 			or "Click-to-use unavailable; inventory tracking remains available.")
 		classControl:OverrideText(selectedClass)
 		specControl:OverrideText(selectedPreset and selectedPreset.spec or "Select spec")
