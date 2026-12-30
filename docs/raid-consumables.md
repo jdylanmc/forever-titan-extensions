@@ -172,7 +172,8 @@ native maximum stack size (`C_Item.GetItemInfo`, eighth return). The name and
 bracketed total use the same scale based on the combined total. The icon stays outside color
 markup; one count's color cannot override another.
 Zero is red; positive stock below 20% is orange, 20–<40% dark yellow,
-40–<60% yellow, 60–<100% chartreuse, and 100% or more green.
+40–<60% yellow, 60–<100% chartreuse, 100–<200% green, and 200% or more
+bright light teal (RGB 0.35, 1, 1; `#59ffff`).
 Unknown quantities and positive quantities with unread/invalid maximum stack
 size stay neutral. Stack size is never guessed; size 1 is valid.
 Both rune [primary](https://nether.wowhead.com/forever/tooltip/item/20520)

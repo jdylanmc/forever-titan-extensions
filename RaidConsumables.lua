@@ -492,7 +492,7 @@ local function stockText(text, count, stack)
 	if count == 0 then color = "ff0000"
 	elseif count ~= nil and stack then
 		local fraction = count / stack
-		color = fraction >= 1 and "00ff00" or fraction >= 0.6 and "80ff00"
+		color = fraction >= 2 and "59ffff" or fraction >= 1 and "00ff00" or fraction >= 0.6 and "80ff00"
 			or fraction >= 0.4 and "ffff00" or fraction >= 0.2 and "b3b300" or "ff8000"
 	end
 	return color and "|cff" .. color .. text .. "|r" or text

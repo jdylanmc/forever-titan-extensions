@@ -820,6 +820,32 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals("|T134400:16:16|t Runes", tip.raidReadinessRows[1].name.text)
 	end)
 
+	it("colors excess bags independently from character totals at two native stacks", function()
+		for _, example in ipairs({
+			{ 20, 39, 1, "|cff00ff0039|r", "|cff59ffff40|r" },
+			{ 20, 40, 0, "|cff59ffff40|r", "|cff59ffff40|r" },
+			{ 20, 41, 0, "|cff59ffff41|r", "|cff59ffff41|r" },
+			{ 5, 9, 1, "|cff00ff009|r", "|cff59ffff10|r" },
+			{ 5, 10, 0, "|cff59ffff10|r", "|cff59ffff10|r" },
+			{ 5, 11, 0, "|cff59ffff11|r", "|cff59ffff11|r" },
+			{ 1, 1, 0, "|cff00ff001|r", "|cff00ff001|r" },
+			{ 1, 1, 1, "|cff00ff001|r", "|cff59ffff2|r" },
+			{ 1, 2, 0, "|cff59ffff2|r", "|cff59ffff2|r" },
+			{ 1, 3, 0, "|cff59ffff3|r", "|cff59ffff3|r" },
+		}) do
+			local world, ns = setup()
+			ns.SetRaidConsumableTracked(13511, true)
+			world.stacks = { [13511] = example[1] }
+			world:add(13511, example[2]); world:add(13511, example[3], 6)
+			world:event("BANKFRAME_OPENED"); world:tick()
+			local tip = tooltip(world)
+			ns.AddRaidConsumableTooltip(tip)
+			assertCounts(tip, 2, example[4], "[" .. example[5] .. "]")
+			assert.equals("|T134400:16:16|t " .. example[5]:sub(1, 10) .. "Item 13511|r",
+				tip.raidReadinessRows[1].name.text)
+		end
+	end)
+
 	it("colors bags independently from bracketed character totals against each item's native stack size", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
@@ -833,7 +859,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assertCounts(tip, 2, "|cffb3b3004|r", "[|cff00ff0024|r]")
 		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.raidReadinessRows[1].name.text)
 		assertCounts(tip, 3, "|cff80ff004|r", "[|cff80ff004|r]")
-		assertCounts(tip, 4, "|cff00ff002|r", "[|cff00ff002|r]")
+		assertCounts(tip, 4, "|cff59ffff2|r", "[|cff59ffff2|r]")
 		world.items[13511].count, world.bankCounts[13511] = 0, 20
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
 		assertCounts(tip, 2, "|cffff00000|r", "[|cff00ff0020|r]")
@@ -846,6 +872,33 @@ describe("Raid Consumables read-only readiness hover", function()
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
 		assert.equals("|T134400:16:16|t |cffff0000Item 13511|r", tip.raidReadinessRows[1].name.text)
 		assertCounts(tip, 2, "|cffff00000|r", "[|cffff00000|r]")
+	end)
+
+	it("keeps excess rune stock on the largest common native stack threshold", function()
+		local world, ns = setup()
+		ns.SetRaidConsumableTracked(12662, true)
+		world.stacks = { [20520] = 20, [12662] = 5 }
+		world:add(20520, 39); world:add(12662, 1, 6)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assertCounts(tip, 2, "|cff00ff0039|r", "[|cff59ffff40|r]")
+		assert.equals("|T134400:16:16|t |cff59ffffRunes|r", tip.raidReadinessRows[1].name.text)
+		world.stacks[20520] = nil
+		ns.AddRaidConsumableTooltip(tip)
+		assertCounts(tip, 2, "39", "[40]")
+		assert.equals("|T134400:16:16|t Runes", tip.raidReadinessRows[1].name.text)
+	end)
+
+	it("keeps large known stock neutral without readable native stack metadata", function()
+		local world, ns = setup()
+		ns.SetRaidConsumableTracked(13511, true)
+		world:add(13511, 40); world:add(13511, 40, 6)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assertCounts(tip, 2, "40", "[80]")
+		assert.equals("|T134400:16:16|t Item 13511", tip.raidReadinessRows[1].name.text)
 	end)
 
 	it("uses exact stack fraction boundaries without coloring unknown positive stock or unread bank", function()
