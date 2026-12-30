@@ -157,6 +157,9 @@ local function create()
 	overlay:SetScript("OnLeave", function(self)
 		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
 	end)
+	overlay:HookScript("OnHide", function(self)
+		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+	end)
 end
 
 local function sync()

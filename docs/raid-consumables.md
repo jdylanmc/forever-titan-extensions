@@ -132,10 +132,16 @@ can use an explicitly saved same-class profile;
 otherwise only retained selections appear. Destruction shows school options
 unless an explicit matching school profile was saved.
 
-Hover shows only its title and **one line** per consumable:
-`[item icon] Item name    X [Y]`, where `X` is carried inventory (bags)
+Hover shows only its title and **one line** per consumable, with three columns:
+**[item icon] Item name**, **X**, and **[Y]**, where `X` is carried inventory (bags)
 and `Y` is the character total (bags plus bank). Bank is not shown separately.
-Native two-column rows align names and counts.
+Three independently anchored columns align item names on the left, bag counts
+on the right, and bracketed totals on the right. Column widths use the widest
+cell in each column, not spaces or tabs. The native tooltip retains its owner,
+background, font scale and screen clamp. Row frames are reused on refresh and
+hidden when the tooltip clears or hides. Names do not wrap into count columns;
+on narrow screens, the name column is bounded and native single-line truncation
+keeps the full item name in the readiness model.
 Each name has an inline native item icon, using the native icon lookup or cached
 item artwork; unavailable artwork uses the existing question-mark icon.
 No table headers, item tags, profile summary or footer appear. Priority is

@@ -499,26 +499,53 @@ local function stockText(text, count, stack)
 end
 
 local hoverTip
+local COLUMN_GAP = 12
+
+local function readinessRow(tip, index)
+	tip.raidReadinessRows = tip.raidReadinessRows or {}
+	local row = tip.raidReadinessRows[index]
+	if not row then
+		row = CreateFrame("Frame", nil, tip)
+		row:EnableMouse(false)
+		for _, key in ipairs({ "name", "bags", "total" }) do
+			row[key] = row:CreateFontString(nil, "ARTWORK", "GameTooltipText")
+			row[key]:SetWordWrap(false)
+			row[key]:SetJustifyH(key == "name" and "LEFT" or "RIGHT")
+			row[key]:SetTextColor(1, 1, 1)
+		end
+		tip.raidReadinessRows[index] = row
+	end
+	return row
+end
+
 function ns.AddRaidConsumableTooltip(tip)
 	if not tip.raidReadinessHooks then
 		tip.raidReadinessHooks = true
 		local function cleanup()
 			if not tip.raidReadinessActive then return end
 			tip.raidReadinessActive = nil
+			for _, row in ipairs(tip.raidReadinessRows or {}) do
+				row:Hide()
+				if row.spacer then row.spacer:SetAlpha(1) end
+			end
+			tip:SetMinimumWidth(tip.raidReadinessMinimumWidth, tip.raidReadinessForcedWidth)
 			if hoverTip == tip then hoverTip = nil end
 		end
 		tip:HookScript("OnTooltipCleared", cleanup)
 		tip:HookScript("OnHide", cleanup)
 	end
 	tip:ClearLines()
+	tip.raidReadinessMinimumWidth, tip.raidReadinessForcedWidth = tip:GetMinimumWidth()
 	tip.raidReadinessActive = true
 	tip:AddLine("Doctor's Raid Consumables", 1, 1, 1)
+	tip:SetClampedToScreen(true)
 	local model = ns.RaidConsumableReadiness()
 	if not model then return end
 	local function count(value)
 		return value == nil and "?" or tostring(value)
 	end
-	for _, row in ipairs(model.rows) do
+	local nameWidth, bagWidth, totalWidth = 0, 0, 0
+	for index, row in ipairs(model.rows) do
 		local icon, stack = tooltipItemData(row.id)
 		if row.id == 12662 then
 			for copy in pairs(ns.RAID_CONSUMABLES) do
@@ -530,13 +557,43 @@ function ns.AddRaidConsumableTooltip(tip)
 			end
 		end
 		local total = row.bags ~= nil and row.bank ~= nil and row.bags + row.bank or nil
-		local label = "|T" .. icon .. ":16:16|t " .. stockText(row.name, total, stack)
-		local quantities = stockText(count(row.bags), row.bags, stack)
-			.. " [" .. stockText(count(total), total, stack) .. "]"
-		tip:AddDoubleLine(label, quantities, 1, 1, 1, 1, 1, 1)
-		local line = tip:NumLines()
-		tip:GetLeftLine(line):SetWordWrap(false)
-		tip:GetRightLine(line):SetJustifyH("RIGHT")
+		local display = readinessRow(tip, index)
+		display.name:SetWidth(0)
+		display.bags:SetWidth(0)
+		display.total:SetWidth(0)
+		display.name:SetText("|T" .. icon .. ":16:16|t " .. stockText(row.name, total, stack))
+		display.bags:SetText(stockText(count(row.bags), row.bags, stack))
+		display.total:SetText("[" .. stockText(count(total), total, stack) .. "]")
+		nameWidth = math.max(nameWidth, display.name:GetStringWidth())
+		bagWidth = math.max(bagWidth, display.bags:GetStringWidth())
+		totalWidth = math.max(totalWidth, display.total:GetStringWidth())
+		local height = math.ceil(math.max(16, display.name:GetStringHeight(), display.bags:GetStringHeight()))
+		-- Native lines reserve row height; the three visible cells have independent anchors.
+		tip:AddLine("|T134400:" .. height .. ":1|t", 1, 1, 1)
+		display.spacer = tip:GetLeftLine(tip:NumLines())
+		display.spacer:SetAlpha(0)
+		display:ClearAllPoints()
+		display:SetPoint("TOPLEFT", display.spacer, "TOPLEFT", 0, 0)
+		display:SetHeight(height)
+	end
+	local screenWidth = UIParent:GetWidth() * UIParent:GetEffectiveScale() / tip:GetEffectiveScale()
+	nameWidth = math.min(nameWidth, math.max(40, screenWidth - bagWidth - totalWidth - 2 * COLUMN_GAP - 40))
+	local width = nameWidth + bagWidth + totalWidth + 2 * COLUMN_GAP
+	tip:SetMinimumWidth(width + 20)
+	for index = 1, #model.rows do
+		local row = tip.raidReadinessRows[index]
+		row:SetWidth(width)
+		row.name:SetWidth(nameWidth)
+		row.bags:SetWidth(bagWidth)
+		row.total:SetWidth(totalWidth)
+		for _, key in ipairs({ "name", "bags", "total" }) do
+			row[key]:ClearAllPoints()
+			row[key]:SetHeight(row:GetHeight())
+		end
+		row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+		row.bags:SetPoint("TOPRIGHT", row, "TOPRIGHT", -totalWidth - COLUMN_GAP, 0)
+		row.total:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+		row:Show()
 	end
 	hoverTip = tip
 end

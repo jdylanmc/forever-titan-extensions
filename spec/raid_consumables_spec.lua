@@ -123,26 +123,38 @@ local function specialization(world, name, role)
 end
 
 local function tooltip(world)
+	local create = world.env.CreateFrame
+	world.env.CreateFrame = function(...)
+		local frame = create(...)
+		local createFont = frame.CreateFontString
+		function frame:CreateFontString(...)
+			local font = createFont(self, ...)
+			function font:SetWordWrap(wrap) self.wrap = wrap end
+			function font:SetJustifyH(align) self.align = align end
+			function font:GetStringWidth()
+				local text = self.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+				local _, icons = text:gsub("|T.-|t", "")
+				return #text:gsub("|T.-|t", "") * 7 + icons * 16
+			end
+			function font:GetStringHeight() return 16 end
+			return font
+		end
+		return frame
+	end
 	local tip = world.env.CreateFrame("GameTooltip", "ReadinessTestTooltip", world.env.UIParent)
 	tip.lines = {}
-	local createFont = tip.CreateFontString
-	function tip:CreateFontString(...)
-		local font = createFont(self, ...)
-		function font:SetWordWrap(wrap) self.wrap = wrap end
-		function font:SetJustifyH(align) self.align = align end
-		function font:GetStringWidth() return #self.text * 7 end
-		return font
-	end
 	function tip:GetName() return self.name end
 	function tip:GetLeftLine(line) return world.env[self.name .. "TextLeft" .. line] end
 	function tip:GetRightLine(line) return world.env[self.name .. "TextRight" .. line] end
 	function tip:NumLines() return #self.lines end
-	function tip:SetMinimumWidth(width) self.minimumWidth = width end
+	function tip:SetMinimumWidth(width, force) self.minimumWidth, self.forcedWidth = width, force or false end
+	function tip:GetMinimumWidth() return self.minimumWidth or 0, self.forcedWidth or false end
 	function tip:AddDoubleLine(left, right, ...)
 		self.lines[#self.lines + 1] = { left = left, right = right, colors = { ... } }
 		for side, text in pairs({ Left = left, Right = right }) do
-			local font = self:CreateFontString()
+			local font = world.env[self.name .. "Text" .. side .. #self.lines] or self:CreateFontString()
 			font:SetText(text)
+			font:SetPoint("TOPLEFT", self, "TOPLEFT", 10, -10 - (#self.lines - 1) * 18)
 			world.env[self.name .. "Text" .. side .. #self.lines] = font
 		end
 	end
@@ -150,7 +162,17 @@ local function tooltip(world)
 		self:AddDoubleLine(text, "", ...)
 	end
 	function tip:ClearLines() self.lines = {}; self:Fire("OnTooltipCleared") end
+	function tip:SetOwner(owner, anchor) self.owner, self.ownerAnchor = owner, anchor end
+	function tip:GetOwner() return self.owner end
 	return tip
+end
+
+local function assertCounts(tip, index, bags, total)
+	assert.is_table(tip.raidReadinessRows)
+	local row = tip.raidReadinessRows[index - 1]
+	assert.is_truthy(row)
+	assert.equals(bags, row.bags.text)
+	assert.equals(total, row.total.text)
 end
 
 describe("Raid Consumables goals and character cache", function()
@@ -563,6 +585,135 @@ describe("Raid Consumables goals and character cache", function()
 end)
 
 describe("Raid Consumables read-only readiness hover", function()
+	it("aligns three independent cells across variable names and digit counts without padded strings", function()
+		local world, ns = setup()
+		ns.RaidConsumableReadiness = function()
+			return { rows = {
+				{ id = 13511, name = "Short", bags = 1, bank = 1 },
+				{ id = 13444, name = "A considerably longer potion name", bags = 123, bank = 9876 },
+				{ id = 12662, name = "Runes", bags = 0 },
+			} }
+		end
+		local tip = tooltip(world)
+		tip:SetScale(1.5)
+		tip:SetOwner(world.env.UIParent, "ANCHOR_BOTTOM")
+		ns.AddRaidConsumableTooltip(tip)
+		assertCounts(tip, 2, "1", "[2]")
+		assertCounts(tip, 3, "123", "[9999]")
+		assertCounts(tip, 4, "|cffff00000|r", "[?]")
+		local first = tip.raidReadinessRows[1]
+		for _, row in ipairs(tip.raidReadinessRows) do
+			assert.is_not.equals(row.name, row.bags)
+			assert.is_not.equals(row.bags, row.total)
+			assert.equals(first.name:GetLeft(), row.name:GetLeft())
+			assert.equals(first.bags:GetRight(), row.bags:GetRight())
+			assert.equals(first.total:GetRight(), row.total:GetRight())
+			assert.equals(12, row.bags:GetLeft() - row.name:GetRight())
+			assert.equals(12, row.total:GetLeft() - row.bags:GetRight())
+			assert.equals(row.name:GetTop(), row.bags:GetTop())
+			assert.equals(row.name:GetTop(), row.total:GetTop())
+			assert.equals("LEFT", row.name.align)
+			assert.equals("RIGHT", row.bags.align); assert.equals("RIGHT", row.total.align)
+			assert.is_false(row.name.wrap)
+			assert.is_false(row.mouse)
+			assert.equals(tip:GetEffectiveScale(), row:GetEffectiveScale())
+			assert.equals(0, row.spacer.alpha)
+		end
+		assert.is_true(tip.clamped)
+		assert.equals(world.env.UIParent, tip:GetOwner())
+		assert.equals("ANCHOR_BOTTOM", tip.ownerAnchor)
+		assert.equals(first:GetWidth() + 20, tip.minimumWidth)
+	end)
+
+	it("bounds long single-line names without shifting either count column on narrow screens", function()
+		local world, ns = setup()
+		world.env.UIParent:SetWidth(300)
+		local name = string.rep("Long item name ", 30)
+		ns.RaidConsumableReadiness = function()
+			return { rows = { { id = 13511, name = name, bags = 1, bank = 1 } } }
+		end
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.is_table(tip.raidReadinessRows)
+		local row = tip.raidReadinessRows[1]
+		assert.is_true(row.name:GetWidth() < row.name:GetStringWidth())
+		assert.is_false(row.name.wrap)
+		assert.equals("|T134400:16:16|t " .. name, row.name.text)
+		assert.is_true(tip.minimumWidth <= 300)
+		assert.equals(12, row.bags:GetLeft() - row.name:GetRight())
+		assert.equals(12, row.total:GetLeft() - row.bags:GetRight())
+		assertCounts(tip, 2, "1", "[2]")
+	end)
+
+	it("reuses rows on redraw and hides stale cells on shrink, clear, hide and unrelated tooltip reuse", function()
+		local world, ns = setup()
+		local rows = {
+			{ id = 13511, name = "Flask", bags = 1, bank = 2 },
+			{ id = 13444, name = "Potion", bags = 2, bank = 3 },
+		}
+		ns.RaidConsumableReadiness = function() return { rows = rows } end
+		local tip = tooltip(world)
+		tip:SetMinimumWidth(200, true)
+		ns.AddRaidConsumableTooltip(tip)
+		assert.is_table(tip.raidReadinessRows)
+		local first, second, frames = tip.raidReadinessRows[1], tip.raidReadinessRows[2], #world.frames
+		for _ = 1, 10 do ns.AddRaidConsumableTooltip(tip) end
+		assert.equals(frames, #world.frames)
+		assert.equals(1, #tip.hooks.OnHide); assert.equals(1, #tip.hooks.OnTooltipCleared)
+		assert.equals(first, tip.raidReadinessRows[1]); assert.equals(second, tip.raidReadinessRows[2])
+		local oldBagWidth = first.bags:GetWidth()
+		rows[1].bags, rows[1].bank = 10000, 20000
+		ns.AddRaidConsumableTooltip(tip)
+		assertCounts(tip, 2, "10000", "[30000]")
+		assert.is_true(first.bags:GetWidth() > oldBagWidth)
+		assert.equals(first.bags:GetRight(), second.bags:GetRight())
+		assert.equals(first.total:GetRight(), second.total:GetRight())
+		assert.equals(12, first.bags:GetLeft() - first.name:GetRight())
+		rows[2] = nil
+		ns.AddRaidConsumableTooltip(tip)
+		assert.is_true(first:IsShown()); assert.is_false(second:IsShown())
+		assert.equals(2, #tip.lines)
+		tip:ClearLines()
+		assert.is_false(first:IsShown()); assert.is_false(second:IsShown())
+		assert.equals(1, first.spacer.alpha); assert.equals(200, tip.minimumWidth)
+		assert.is_true(tip.forcedWidth)
+		tip:AddLine("An unrelated item tooltip")
+		tip:Show()
+		world:refresh()
+		assert.equals("An unrelated item tooltip", tip.lines[1].left)
+		assert.is_false(first:IsShown())
+		ns.AddRaidConsumableTooltip(tip)
+		tip:Hide()
+		assert.is_false(first:IsShown()); assert.is_nil(tip.raidReadinessActive)
+		tip:Show()
+		assert.is_false(first:IsShown())
+	end)
+
+	it("keeps native hover ownership and hides its columns when the secure overlay leaves or hides", function()
+		local world = setup(nil, true)
+		world:goal("alcohol", 21151); world:add(21151, 2); world:refresh()
+		local tip = tooltip(world)
+		world.env.GameTooltip = tip
+		local overlay = world.named.DoctorsRaidConsumablesTitanClick
+		overlay:Fire("OnEnter")
+		assert.equals(overlay, tip:GetOwner()); assert.is_true(tip:IsShown())
+		assertCounts(tip, 2, "2", "[?]")
+		world.items[21151].count = 4
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assertCounts(tip, 2, "4", "[?]")
+		overlay:Fire("OnLeave")
+		assert.is_false(tip:IsShown()); assert.is_false(tip.raidReadinessRows[1]:IsShown())
+		overlay:Fire("OnEnter")
+		overlay:Hide()
+		assert.is_false(tip:IsShown()); assert.is_nil(tip.raidReadinessActive)
+		overlay:Show(); overlay:Fire("OnEnter")
+		tip:SetOwner(world.titan, "ANCHOR_RIGHT")
+		overlay:Fire("OnLeave"); overlay:Hide()
+		assert.is_true(tip:IsShown())
+		assert.equals(world.titan, tip:GetOwner())
+		assert.is_nil(world.uses)
+	end)
+
 	it("combines rune stock once for either selected choice without changing tracking or actions", function()
 		for _, selected in ipairs({ { 20520 }, { 12662 }, { 20520, 12662 } }) do
 			local world, ns = setup(nil, true)
@@ -582,8 +733,8 @@ describe("Raid Consumables read-only readiness hover", function()
 			assert.equals(2, #rows); assert.equals(21151, rows[1].id)
 			assert.equals("Runes", rows[2].name); assert.equals("rune", rows[2].group)
 			assert.equals(5, rows[2].bags); assert.equals(15, rows[2].bank)
-			assert.equals("|T134423:16:16|t |cff00ff00Runes|r", tip.lines[3].left)
-			assert.equals("|cffb3b3005|r [|cff00ff0020|r]", tip.lines[3].right)
+			assert.equals("|T134423:16:16|t |cff00ff00Runes|r", tip.raidReadinessRows[2].name.text)
+			assertCounts(tip, 3, "|cffb3b3005|r", "[|cff00ff0020|r]")
 			assert.equals(3, #tip.lines)
 			local after = ns.RaidConsumableSnapshot()
 			assert.same(tracked, after.tracked)
@@ -625,8 +776,8 @@ describe("Raid Consumables read-only readiness hover", function()
 			world.stacks = { [20520] = 20, [12662] = 20 }
 			local tip = tooltip(world)
 			ns.AddRaidConsumableTooltip(tip)
-			assert.equals("|T134400:16:16|t Runes", tip.lines[2].left)
-			assert.equals("|cffb3b3005|r [?]", tip.lines[2].right)
+			assert.equals("|T134400:16:16|t Runes", tip.raidReadinessRows[1].name.text)
+			assertCounts(tip, 2, "|cffb3b3005|r", "[?]")
 			assert.is_nil(ns.RaidConsumableReadiness().rows[1].bank)
 		end
 	end)
@@ -636,14 +787,14 @@ describe("Raid Consumables read-only readiness hover", function()
 		ns.SetRaidConsumableTracked(20520, true)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|cffff00000|r [?]", tip.lines[2].right)
+		assertCounts(tip, 2, "|cffff00000|r", "[?]")
 		world.bags[6] = { 999 }
 		world:event("BANKFRAME_OPENED"); world:tick()
-		assert.equals("|cffff00000|r [|cffff00000|r]", tip.lines[2].right)
+		assertCounts(tip, 2, "|cffff00000|r", "[|cffff00000|r]")
 		assert.equals("missing", ns.RaidConsumableReadiness().rows[1].stock)
 		world:add(12662, 2)
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 [2]", tip.lines[2].right)
+		assertCounts(tip, 2, "2", "[2]")
 		assert.is_nil(ns.InitializeRaidConsumables().tracked[12662])
 		ns.SetRaidConsumableTracked(20520, false)
 		ns.AddRaidConsumableTooltip(tip)
@@ -659,13 +810,13 @@ describe("Raid Consumables read-only readiness hover", function()
 		local tip = tooltip(world)
 		world.stacks = { [20520] = 20, [12662] = 5 }
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|cffb3b3005|r [|cffb3b3005|r]", tip.lines[2].right)
+		assertCounts(tip, 2, "|cffb3b3005|r", "[|cffb3b3005|r]")
 		world.stacks[20520] = nil
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("5 [5]", tip.lines[2].right)
+		assertCounts(tip, 2, "5", "[5]")
 		world.loading = true
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|T134400:16:16|t Runes", tip.lines[2].left)
+		assert.equals("|T134400:16:16|t Runes", tip.raidReadinessRows[1].name.text)
 	end)
 
 	it("colors bags independently from bracketed character totals against each item's native stack size", function()
@@ -678,23 +829,22 @@ describe("Raid Consumables read-only readiness hover", function()
 		world:event("BANKFRAME_OPENED"); world:tick()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|cffb3b3004|r [|cff00ff0024|r]", tip.lines[2].right)
-		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.lines[2].left)
-		assert.equals("|cff80ff004|r [|cff80ff004|r]", tip.lines[3].right)
-		assert.equals("|cff00ff002|r [|cff00ff002|r]", tip.lines[4].right)
-		assert.same({ 1, 1, 1, 1, 1, 1 }, tip.lines[2].colors)
+		assertCounts(tip, 2, "|cffb3b3004|r", "[|cff00ff0024|r]")
+		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 3, "|cff80ff004|r", "[|cff80ff004|r]")
+		assertCounts(tip, 4, "|cff00ff002|r", "[|cff00ff002|r]")
 		world.items[13511].count, world.bankCounts[13511] = 0, 20
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("|cffff00000|r [|cff00ff0020|r]", tip.lines[2].right)
-		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.lines[2].left)
+		assertCounts(tip, 2, "|cffff00000|r", "[|cff00ff0020|r]")
+		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.raidReadinessRows[1].name.text)
 		world.items[13511].count, world.bankCounts[13511] = 12, 8
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("|cff80ff0012|r [|cff00ff0020|r]", tip.lines[2].right)
-		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.lines[2].left)
+		assertCounts(tip, 2, "|cff80ff0012|r", "[|cff00ff0020|r]")
+		assert.equals("|T134400:16:16|t |cff00ff00Item 13511|r", tip.raidReadinessRows[1].name.text)
 		world.items[13511].count, world.bankCounts[13511] = 0, 0
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("|T134400:16:16|t |cffff0000Item 13511|r", tip.lines[2].left)
-		assert.equals("|cffff00000|r [|cffff00000|r]", tip.lines[2].right)
+		assert.equals("|T134400:16:16|t |cffff0000Item 13511|r", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 2, "|cffff00000|r", "[|cffff00000|r]")
 	end)
 
 	it("uses exact stack fraction boundaries without coloring unknown positive stock or unread bank", function()
@@ -710,8 +860,8 @@ describe("Raid Consumables read-only readiness hover", function()
 			world:add(13511, example[1]); world:refresh()
 			local tip = tooltip(world)
 			ns.AddRaidConsumableTooltip(tip)
-			assert.equals(example[2] .. " [?]", tip.lines[2].right)
-			assert.equals("|T134400:16:16|t Item 13511", tip.lines[2].left)
+			assertCounts(tip, 2, example[2], "[?]")
+			assert.equals("|T134400:16:16|t Item 13511", tip.raidReadinessRows[1].name.text)
 		end
 		local world, ns = setup({ raidConsumables = { cache = { bags = { [13511] = 3 }, bank = {} } } })
 		specialization(world, "Restoration", "HEALER")
@@ -722,8 +872,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		for _, stack in ipairs({ 0, -1, 1.5, "20", secret }) do
 			world.stacks = { [13511] = stack }
 			ns.AddRaidConsumableTooltip(tip)
-			assert.equals("3 [?]", tip.lines[2].right)
-			assert.equals("? [?]", tip.lines[3].right)
+			assertCounts(tip, 2, "3", "[?]")
+			assertCounts(tip, 3, "?", "[?]")
 		end
 	end)
 
@@ -734,7 +884,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		world:refresh()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|T133970:16:16|t Item 13511", tip.lines[2].left)
+		assert.equals("|T133970:16:16|t Item 13511", tip.raidReadinessRows[1].name.text)
 		world.loading = true
 		local secret = {}
 		world.secrets[secret] = true
@@ -745,20 +895,20 @@ describe("Raid Consumables read-only readiness hover", function()
 		}) do
 			world.env.C_Item.GetItemIconByID = response
 			ns.AddRaidConsumableTooltip(tip)
-			assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
-			assert.equals("|cffff00000|r [?]", tip.lines[2].right)
+			assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
+			assertCounts(tip, 2, "|cffff00000|r", "[?]")
 			assert.equals(#ns.RaidConsumableReadiness().rows + 1, #tip.lines)
 		end
 		world.env.C_Item.GetItemIconByID = nil
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
 		world.env.C_Item.GetItemInfo = function() error("unread item cache") end
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
 		world.env.C_Item.GetItemIconByID = function() return 133970 end
 		world.env.C_Item.GetItemInfo = function() return nil end
 		world:event("ITEM_DATA_LOAD_RESULT", 13511, true); world:tick()
-		assert.equals("|T133970:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
+		assert.equals("|T133970:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
 	end)
 
 	it("adds each item's native icon inline without adding prose or changing stock and actions", function()
@@ -771,14 +921,14 @@ describe("Raid Consumables read-only readiness hover", function()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
 		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
-		assert.equals("|T113511:16:16|t Item 13511", tip.lines[2].left)
-		assert.equals("2 [7]", tip.lines[2].right)
+		assert.equals("|T113511:16:16|t Item 13511", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 2, "2", "[7]")
 		local model = ns.RaidConsumableReadiness()
 		assert.equals(#model.rows + 1, #tip.lines)
 		for index, row in ipairs(model.rows) do
-			local label = tip.lines[index + 1].left:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			local label = tip.raidReadinessRows[index].name.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
 			assert.equals("|T" .. (row.id + 100000) .. ":16:16|t " .. row.name, label)
-			assert.is_nil(tip.lines[index + 1].left:match("[%[%]\n]"))
+			assert.is_nil(tip.raidReadinessRows[index].name.text:match("[%[%]\n]"))
 		end
 		assert.equals(before.total, ns.RaidConsumableSnapshot().total)
 		assert.equals(before.percent, ns.RaidConsumableSnapshot().percent)
@@ -866,7 +1016,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_false(model.state.enabled)
 	end)
 
-	it("renders only a title and native item/count rows, with plain cached counts and live off updates", function()
+	it("renders only a title and three-column rows, with plain cached counts and live off updates", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
 		world.loading = true
@@ -875,41 +1025,41 @@ describe("Raid Consumables read-only readiness hover", function()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
 		assert.equals("Doctor's Raid Consumables", tip.lines[1].left)
-		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
-		assert.equals("|cffff00000|r [?]", tip.lines[2].right)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 2, "|cffff00000|r", "[?]")
 		world:event("BANKFRAME_OPENED"); world:tick()
-		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.lines[2].left)
-		assert.equals("|cffff00000|r [5]", tip.lines[2].right)
-		assert.equals("|cffff00000|r [|cffff00000|r]", tip.lines[8].right)
+		assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 2, "|cffff00000|r", "[5]")
+		assertCounts(tip, 8, "|cffff00000|r", "[|cffff00000|r]")
 		world:event("BANKFRAME_CLOSED"); world:tick()
 		world.now = 7200
 		world:add(13511, 2)
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 [7]", tip.lines[2].right)
+		assertCounts(tip, 2, "2", "[7]")
 		local model = ns.RaidConsumableReadiness()
 		assert.equals(#model.rows + 1, #tip.lines)
 		ns.AddRaidConsumableTooltip(tip)
 		assert.equals(#model.rows + 1, #tip.lines)
-		for index = 2, #tip.lines do
-			local left, right = world.env[tip.name .. "TextLeft" .. index], world.env[tip.name .. "TextRight" .. index]
-			assert.is_false(left.wrap); assert.equals("RIGHT", right.align)
-			local label = tip.lines[index].left:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
-			assert.equals("|T134400:16:16|t " .. model.rows[index - 1].name, label)
-			local plain = tip.lines[index].right:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
-			assert.matches("^%d+ %[%d+%]$", plain)
-		end
-		for _, line in ipairs(tip.lines) do
-			assert.is_nil(line.left:match("[%[%]\n]")); assert.is_nil(line.right:match("~"))
+		for index, row in ipairs(tip.raidReadinessRows) do
+			assert.is_false(row.name.wrap); assert.equals("LEFT", row.name.align)
+			assert.is_false(row.bags.wrap); assert.equals("RIGHT", row.bags.align)
+			assert.is_false(row.total.wrap); assert.equals("RIGHT", row.total.align)
+			local label = row.name.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			assert.equals("|T134400:16:16|t " .. model.rows[index].name, label)
+			local bags = row.bags.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			local total = row.total.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+			assert.matches("^%d+$", bags); assert.matches("^%[%d+%]$", total)
+			assert.is_nil(row.name.text:match("[%[%]\n]")); assert.is_nil(row.total.text:match("~"))
 		end
 		world.items[13511].count = nil
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 [7]", tip.lines[2].right)
+		assertCounts(tip, 2, "2", "[7]")
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 		assert.same({}, ns.InitializeRaidConsumables().tracked)
 		tip:Hide()
 		world.items[13511].count = 7
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("2 [7]", tip.lines[2].right)
+		assertCounts(tip, 2, "2", "[7]")
 		tip.minimumWidth = 200
 		tip:Show(); tip:ClearLines(); tip:Hide()
 		assert.equals(200, tip.minimumWidth)
@@ -925,10 +1075,10 @@ describe("Raid Consumables read-only readiness hover", function()
 		ns.AddRaidConsumableTooltip(tip)
 		local found
 		for index, row in ipairs(ns.RaidConsumableReadiness().rows) do
-			assert.equals("|T134400:16:16|t " .. row.name, tip.lines[index + 1].left)
-			if row.id == 18253 then found = tip.lines[index + 1] end
+			assert.equals("|T134400:16:16|t " .. row.name, tip.raidReadinessRows[index].name.text)
+			if row.id == 18253 then found = tip.raidReadinessRows[index] end
 		end
-		assert.is_truthy(found); assert.equals("4 [?]", found.right)
+		assert.is_truthy(found); assert.equals("4", found.bags.text); assert.equals("[?]", found.total.text)
 		world.env.C_SpecializationInfo.GetSpecialization = function() error("unread") end
 		ns.SetRaidConsumableTracked(18253, false)
 		ns.AddRaidConsumableTooltip(tip)
@@ -949,8 +1099,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_nil(model.rows[2].bags); assert.equals("unknown", model.rows[2].stock)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("3 [?]", tip.lines[2].right)
-		assert.equals("? [?]", tip.lines[3].right)
+		assertCounts(tip, 2, "3", "[?]")
+		assertCounts(tip, 3, "?", "[?]")
 		world.combat = false
 		world:add(21151, 2)
 		ns.SetRaidConsumableClickToUse(true)
@@ -1066,12 +1216,12 @@ describe("Current-class raid reagent inventory", function()
 		world:add(17038, 4); world:add(17038, 16, 6); world:refresh()
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|T123456:16:16|t Item 17038", tip.lines[2].left)
-		assert.equals("|cffb3b3004|r [?]", tip.lines[2].right)
+		assert.equals("|T123456:16:16|t Item 17038", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 2, "|cffb3b3004|r", "[?]")
 		world:event("BANKFRAME_OPENED"); world:tick()
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals("|T123456:16:16|t |cff00ff00Item 17038|r", tip.lines[2].left)
-		assert.equals("|cffb3b3004|r [|cff00ff0020|r]", tip.lines[2].right)
+		assert.equals("|T123456:16:16|t |cff00ff00Item 17038|r", tip.raidReadinessRows[1].name.text)
+		assertCounts(tip, 2, "|cffb3b3004|r", "[|cff00ff0020|r]")
 	end)
 
 	it("never changes goals, percentage, use choices or enabled state even for selected reagents", function()
