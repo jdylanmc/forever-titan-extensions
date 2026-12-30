@@ -21,10 +21,17 @@ function Wow.new()
 		if name then world.named[name] = object end
 		if template == "TabSystemTemplate" then
 			object.tabs = {}
+			object.spacing = 1
+			function object:RemoveAllTabs()
+				for _, tab in ipairs(self.tabs) do tab:Hide() end
+				self.tabs = {}
+			end
 			function object:AddTab(text)
 				local id = #self.tabs + 1
 				local tab = frame("Button", nil, self)
 				tab:SetText(text)
+				tab.Text = frame("FontString", nil, tab)
+				tab.Text:SetText(text)
 				function tab:UpdateTabWidth()
 					self:SetWidth(math.min(#self.text * 7 + 20, object.maxTabWidth or math.huge))
 				end
@@ -40,6 +47,17 @@ function Wow.new()
 			end
 			function object:SetTabVisuallySelected(id) self.selectedTabID = id end
 			function object:MarkDirty() self.dirty = true end
+		end
+		if template == "ExpandBarTemplate" then
+			function object:SetExpandTarget(target) self.target = target end
+			function object:IsExpanded() return self.target:IsShown() end
+			function object:SetOnToggleCallback(callback) self.onToggleCallback = callback end
+			function object:Toggle(userInput)
+				local expanded = not self:IsExpanded()
+				self.target:SetShown(expanded)
+				if self.onToggleCallback then self.onToggleCallback(expanded, userInput) end
+			end
+			object:SetScript("OnClick", function(self) self:Toggle(true) end)
 		end
 		if template == "UIPanelScrollFrameTemplate" then
 			object.scripts.OnScrollRangeChanged = function(self)

@@ -39,7 +39,11 @@ only Titan gets secure native consume targets.
 Open `/dte` or the native **Doctor's Titan Extensions** settings entry for
 **Best Water**, **Best Food**, **Best Bandage**, **Raid Consumables**, **Raid Buffs**
 and **Spec Swapping** tabs. **General** holds shared food/water enable, buff-food
-inclusion and combined-item preferences, plus macro/Titan guidance.
+inclusion and combined-item preferences. Controls come first; hover for brief
+warnings and usage help. Expand **Diagnostics** in General for current source,
+selection and macro-ownership status, including errors. It starts collapsed;
+no diagnostics or notifications are discarded.
+Full tab names wrap into native rows to fit the settings canvas.
 Each tab scrolls independently. Reopening keeps the last tab and scroll position
 until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain

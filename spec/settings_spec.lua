@@ -36,7 +36,7 @@ end
 describe("Doctor's tabbed settings", function()
 	it("exposes every function in a real native tab without mixing controls", function()
 		local world, _, rows = setup()
-		assert.equals(2, #rows)
+		assert.is_true(#rows >= 2)
 		visible(world, "enabled")
 		for _, entry in ipairs({
 			{ "Best Water", "waterEnabled" },
@@ -169,19 +169,98 @@ describe("Doctor's tabbed settings", function()
 		assert.is_true(flask:IsVisible())
 	end)
 
-	it("keeps shared guidance scrollable and native tabs within the canvas", function()
+	it("keeps full native tab labels fitted and scroll positions through responsive row changes", function()
 		local world, _, rows = setup()
-		world.settings.panel:SetSize(420, 240)
-		select(rows, "General")
-		local scroll = world.named.DoctorsTitanExtensionsenabled.parent.parent
-		assert.is_true(scroll:GetVerticalScrollRange() > 0)
-		scroll:Fire("OnMouseWheel", -1)
-		assert.is_true(scroll:GetVerticalScroll() > 0)
-		for _, row in ipairs(rows) do
-			local width = 0
-			for _, tab in ipairs(row.tabs) do width = width + tab:GetWidth() + 8 end
-			assert.is_true(width <= 420 - 52)
+		select(rows, "Raid Buffs")
+		local scroll = world.named.DoctorsTitanExtensionsRaidBuffs.parent.parent
+		scroll:SetVerticalScroll(24)
+		for _, width in ipairs({ 592, 420, 320, 592 }) do
+			world.settings.panel:SetSize(width, 240)
+			local titles, count = {}, 0
+			for _, row in ipairs(rows) do
+				local total = 0
+				for index, tab in ipairs(row.tabs) do
+					total = total + tab:GetWidth() + (index > 1 and row.spacing or 0)
+					assert.is_true(tab:GetWidth() >= #tab.text * 7 + 20, tab.text)
+					titles[#titles + 1] = tab.text
+					if tab:IsSelected() then count = count + 1 end
+				end
+				assert.is_true(total <= width - 52)
+			end
+			assert.same({ "General", "Best Water", "Best Food", "Best Bandage",
+				"Raid Consumables", "Raid Buffs", "Spec Swapping" }, titles)
+			assert.equals(1, count)
+			assert.equals("raidBuffs", world.settings.panel.selectedTab)
+			assert.equals(24, scroll:GetVerticalScroll())
+			assert.is_true(scroll:GetVerticalScrollRange() > 0)
+			select(rows, "Best Bandage")
+			visible(world, "bandageEnabled")
+			select(rows, "Raid Buffs")
+			visible(world, "RaidBuffs")
+			assert.equals(24, scroll:GetVerticalScroll())
 		end
+		scroll:Fire("OnMouseWheel", -1)
+		assert.is_true(scroll:GetVerticalScroll() > 24)
+	end)
+
+	it("shows controls without bulk prose and keeps current ownership errors in collapsed diagnostics", function()
+		local world, ns, rows = setup()
+		for _, title in ipairs({ "General", "Best Water", "Best Food", "Best Bandage",
+			"Raid Consumables", "Raid Buffs", "Spec Swapping" }) do
+			select(rows, title)
+			for _, frame in ipairs(world.frames) do
+				if frame.kind == "FontString" and frame:IsVisible() and frame.text then
+					assert.is_nil(frame.text:find("\n"), frame.text)
+					assert.is_true(#frame.text < 150, frame.text)
+				end
+			end
+		end
+		select(rows, "General")
+		local status = world.named.DoctorsTitanExtensionsDiagnosticsStatus
+		local toggle = world.named.DoctorsTitanExtensionsDiagnostics
+		assert.is_false(status:IsShown())
+		assert.is_true(toggle:IsVisible())
+		local form, before = toggle.parent, toggle.parent:GetHeight()
+		local edited = world.account[1].body:gsub("item:8952", "item:4540")
+		world.account[1].body = edited
+		ns.SetSmartConsumableSetting("enabled", false)
+		assert.equals(edited, world.account[1].body)
+		assert.matches("Edited ownership block preserved", ns.SmartConsumableState(), 1, true)
+		assert.is_false(status:IsShown())
+		toggle:Click()
+		assert.is_true(status:IsVisible())
+		assert.equals(ns.SmartConsumableState(), status.text)
+		assert.matches("Edited ownership block preserved", status.text, 1, true)
+		toggle:Click()
+		ns.SmartConsumableState = function() return "Edited ownership block preserved.\nSource item 123 unavailable." end
+		form:Refresh()
+		assert.is_false(status:IsShown())
+		toggle:Click()
+		assert.is_true(status:IsVisible())
+		assert.equals(ns.SmartConsumableState(), status.text)
+		assert.is_true(form:GetHeight() > before)
+		ns.SmartConsumableState = function() return "Combat pending; edited macro preserved." end
+		form:Refresh()
+		assert.equals(ns.SmartConsumableState(), status.text)
+		toggle:Click()
+		assert.is_false(status:IsShown())
+		assert.equals(before, form:GetHeight())
+		assert.equals(0, #world.chat)
+	end)
+
+	it("keeps inventory unknowns and flask confirmation clear beside their controls", function()
+		local world, _, rows = setup()
+		select(rows, "Raid Consumables")
+		local flask = world.named.DoctorsTitanExtensionsRaidConsumable13512
+		flask:Fire("OnEnter")
+		assert.matches("Every flask requires a separate consumption confirmation", world.env.GameTooltip.text, 1, true)
+		flask:Fire("OnLeave")
+		assert.is_false(world.env.GameTooltip.shown)
+		local unknown = world.named.DoctorsTitanExtensionsRaidConsumable249876
+		assert.matches("bank ?", unknown.children[1].text, 1, true)
+		unknown:Fire("OnEnter")
+		assert.matches("Unknown counts are not zero", world.env.GameTooltip.text, 1, true)
+		assert.matches("Inventory-only", world.env.GameTooltip.text, 1, true)
 	end)
 
 	it("routes remaining brokers and compatibility aliases directly without context menus", function()

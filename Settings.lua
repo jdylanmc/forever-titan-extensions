@@ -1,5 +1,17 @@
 local _, ns = ...
 
+local function help(control, text)
+	control.settingsHelp = text
+	if control.settingsHelpHooked then return end
+	control.settingsHelpHooked = true
+	control:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(self.settingsHelp, nil, nil, nil, nil, true)
+		GameTooltip:Show()
+	end)
+	control:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
 function ns.ShowBrokerMenu()
 	return ns.OpenSettingsTab("general")
 end
@@ -27,12 +39,9 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		control:SetScript("OnClick", action)
 		return { object = control, caption = caption }
 	end
-	label("My Raid Consumables — this character")
-	label("Curated raid choices plus supported bag discoveries retained across reload. No full low-level catalog.\n"
-		.. "Presets are recommendations, not verified optimal builds. Confirmed apply REPLACES checked items;\n"
-		.. "only core is checked, optional / situational remain unchecked. Edit afterward. Enable is unchanged.")
-	local enabled = checkbox("RaidConsumablesEnabled", "Enable Raid Consumables (off by default)",
+	local enabled = checkbox("RaidConsumablesEnabled", "Enable Raid Consumables",
 		function(self) ns.SetRaidConsumableEnabled(self:GetChecked() == true) end)
+	help(enabled.object, "Per character; off by default. Track checked items in bags and the cached character bank.")
 	items[#items + 1] = enabled
 	label("Class / spec recommendation")
 	local classControl = CreateFrame("DropdownButton", prefix .. "RaidConsumablesClass", panel, "WowStyle1DropdownTemplate")
@@ -77,13 +86,7 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 	apply:SetText("Review preset replacement...")
 	apply:SetScript("OnClick", function() if selectedPreset then ns.RequestRaidConsumablePreset(selectedPreset.key) end end)
 	items[#items + 1] = { object = apply }
-	local recommendation = label("")
 	local status = label("")
-	label("Flasks / food / alcohol: one chosen alternative per slot. Distinct safe elixir goals count separately.\n"
-		.. "Overlapping elixir safety groups pause auto handling until alternatives are unchecked; stacking needs native tests.\n"
-		.. "Inventory-only items never affect percentage or automatic use. Bank cache cannot grant an action.\n"
-		.. "Titan uses one carried missing-goal item outside combat. EVERY flask needs its separate consumption confirmation.")
-	label("Checked items track bags / character bank / total. Core / optional labels describe the preview, not extra selections.")
 	local fixedCount = #items
 	function panel:Layout(width)
 		self:SetWidth(width)
@@ -112,12 +115,13 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		classControl:OverrideText(selectedClass)
 		specControl:OverrideText(selectedPreset and selectedPreset.spec or "Select spec")
 		apply:SetEnabled(not InCombatLockdown())
-		recommendation:SetText(selectedPreset and selectedPreset.note or "")
+		help(apply, "Confirmed replacement checks core items only; optional choices remain unchecked. Enable is unchanged."
+			.. (selectedPreset and selectedPreset.note and ("\n" .. selectedPreset.note) or ""))
 		status:SetText(not state and "Unavailable" or (state.enabled and "" or "Off — ")
 			.. (state.total == 0 and "No automatic goals"
 				or state.unknown > 0 and "Aura unknown; auto handling paused"
 				or state.percent .. "% buffed (" .. state.active .. "/" .. state.total .. ")")
-			.. (InCombatLockdown() and "\nChanges / consumption locked during combat." or ""))
+			.. (InCombatLockdown() and " — combat locked" or ""))
 		local tiers = {}
 		if selectedPreset then
 			for _, tier in ipairs({ "core", "optional", "situational" }) do
@@ -136,11 +140,16 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 			local inventoryOnly = not item.goal or state and state.inventoryOnly[id]
 			local bags, bank = state and state.bags[id], state and state.bank[id]
 			row.caption:SetText(ns.RaidConsumableItemName(id)
-				.. (tiers[id] and (" [" .. tiers[id] .. " recommendation]") or "")
+				.. (tiers[id] and (" [" .. tiers[id] .. "]") or "")
 				.. (inventoryOnly and " [inventory only]" or "")
-				.. "\nBags " .. (bags or "?") .. " / bank " .. (bank or "?")
-				.. " / total " .. (bags ~= nil and bank ~= nil and bags + bank or "?")
-				.. (state and state.inventoryOnly[id] and ("\n" .. state.inventoryOnly[id]) or ""))
+				.. " — bags " .. (bags or "?") .. " / bank " .. (bank or "?")
+				.. " / total " .. (bags ~= nil and bank ~= nil and bags + bank or "?"))
+			help(row.object, "Unknown counts are not zero; cached bank stock cannot be consumed."
+				.. (item.goal == "flask" and "\nEvery flask requires a separate consumption confirmation."
+					or "\nOne carried missing-goal item per Titan click, outside combat.")
+				.. (inventoryOnly and "\nInventory-only items do not affect buff goals or automatic use." or "")
+				.. (state and state.inventoryOnly[id] and ("\n" .. state.inventoryOnly[id]) or "")
+				.. "\nChoose one flask, food or alcohol alternative; overlapping elixir groups pause automatic handling.")
 			row.object:SetChecked(state and state.tracked[id] == true)
 			row.object:SetEnabled(not InCombatLockdown())
 			row.object:Show()
@@ -168,7 +177,7 @@ function ns.CreateSettings(parent, prefix, section)
 		items[#items + 1] = { object = object, label = true }
 		return object
 	end
-	local function check(key, text, getter, setter)
+	local function check(key, text, getter, setter, tooltip)
 		local control = CreateFrame("CheckButton", prefix .. key, panel, "UICheckButtonTemplate")
 		control:SetSize(26, 26)
 		local caption = control:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -182,8 +191,9 @@ function ns.CreateSettings(parent, prefix, section)
 			else ns.SetSmartConsumableSetting(key, self:GetChecked() == true) end
 		end)
 		controls[key] = getter and { object = control, get = getter } or control
+		if tooltip then help(control, tooltip) end
 	end
-	local function dropdown(key, text, options, getter, setter)
+	local function dropdown(key, text, options, getter, setter, tooltip)
 		label(text)
 		local control = CreateFrame("DropdownButton", prefix .. key, panel, "WowStyle1DropdownTemplate")
 		control:SetSize(340, 26)
@@ -198,6 +208,7 @@ function ns.CreateSettings(parent, prefix, section)
 			end
 		end)
 		controls[key] = { object = control, options = options, get = getter }
+		if tooltip then help(control, tooltip) end
 	end
 	local function button(key, text, action)
 		local control = CreateFrame("Button", prefix .. key, panel, "UIPanelButtonTemplate")
@@ -212,50 +223,34 @@ function ns.CreateSettings(parent, prefix, section)
 	local icons = { { "AUTO", "Automatic: selected item's icon" },
 		{ "MACRO", "Custom: native macro picker choice" } }
 	if not section or section == "general" then
-		label("General — shared food/water preferences")
-		label("Account-wide. These options affect BOTH Best Food and Best Water, not Best Bandage.")
+		label("Account-wide preferences for Best Food and Best Water.")
 		check("enabled", "Enable Best Food / Best Water")
-		check("buffFood", "Include buff foods (may spend valuable buffs)")
+		check("buffFood", "Include buff foods", nil, nil, "May spend valuable buffs for restoration.")
 		dropdown("combined", "Combined health/mana items", {
 			{ "BOTH", "Eligible for food and water" }, { "FOOD", "Food only" },
 			{ "WATER", "Water only" }, { "NEITHER", "Exclude combined items" },
 		})
-		label("Click or drag a helper from its tab onto a Blizzard action bar. Uses Shared macros only.\n"
-			.. "For custom icons, choose an icon in the native /macro editor. Existing /fmm-best-food,\n"
-			.. "/fmm-best-water, /fmm-best-bandage and /fmm-smart-tooltip markers remain supported. Do not edit #fmm-sc/#fmm-end blocks.\n"
-			.. "Only unchanged owned actions are maintained; user text and edited/copied blocks are preserved.\n"
-			.. "Combat and unsaved native editor work defer maintenance. Changed selections may require a second press.")
-		label("Titan: show, hide and position the six independent entries in Titan's plugin/bar settings.\n"
-			.. "Left-click a consumable entry outside combat to consume; right-click for settings.\n"
-			.. "Other broker displays offer consumable status/settings, not consumption. /dte opens these tabs.")
 	end
 	for _, kind in ipairs({ "food", "water", "bandage" }) do
 		if not section or section == kind then
 			local title = "Best " .. (kind == "food" and "Food" or (kind == "water" and "Water" or "Bandage"))
-			label(title .. " — account-wide preferences")
 			check(kind .. "Enabled", "Enable " .. title)
 			if kind == "bandage" then
-				label("Independent of food/water, outside combat only.")
-				dropdown("bandageTarget", "Bandage target (native conditions at click)", {
+				dropdown("bandageTarget", "Bandage target", {
 					{ "SELF", "Always self" }, { "TARGET", "Living friendly target, otherwise self" },
-				})
-				label("Highest supported total healing at your First Aid rank; unlocked carried units only.\n"
-					.. "Native cooldown, Recently Bandaged and range checks never retry or choose another patient.")
+				}, nil, nil, "Outside combat only. Native cooldown, Recently Bandaged and range checks apply; no retry or alternate patient.")
 			else
-				label("Shared enable, buff-food inclusion and combined-item policy are in General.")
 				dropdown(kind .. "Priority", title .. " priority", priorities)
-				label("Smart Food Buffs — independent, off by default; Titan clicks only")
 				local buffKind = kind
 				check(kind .. "BuffEnabled", "Enable Smart Food Buffs for " .. title,
 					function() return ns.SmartFoodBuffEnabled(buffKind) end,
-					function(value) ns.SetSmartFoodBuffEnabled(buffKind, value) end)
-				label("Choose one carried, usable buff consumable. Depleted choices stay saved.\n"
-					.. "Matching buff active: use normal restoration. Unknown aura: never assume missing.\n"
-					.. "Does not change macros or the other entry's Smart Food Buffs option.")
+					function(value) ns.SetSmartFoodBuffEnabled(buffKind, value) end,
+					"Independent; off by default. Titan clicks only; macros stay normal. Unknown auras are never assumed missing.")
 				local choice = CreateFrame("DropdownButton", prefix .. kind .. "BuffChoice", panel,
 					"WowStyle1DropdownTemplate")
 				choice:SetSize(340, 26)
 				items[#items + 1] = { object = choice }
+				help(choice, "Choose one carried, usable buff consumable. Depleted choices stay saved; active buffs use normal restoration.")
 				choice:SetupMenu(function(_, root)
 					local state = ns.SmartFoodBuffSettingsSnapshot(buffKind, true)
 					for _, option in ipairs(state.choices) do
@@ -270,35 +265,50 @@ function ns.CreateSettings(parent, prefix, section)
 				local buffStatus = label("", kind .. "BuffStatus")
 				buffControls[kind] = { object = choice, status = buffStatus }
 				if kind == "food" then
-					label("Additional restorative foods — saved choices and supported foods in bags.\n"
-						.. "Checked buff foods bypass General's Include buff foods. Uncheck to remove, even when absent.")
+					label("Additional restorative foods")
 					extraFoods = CreateFrame("Frame", prefix .. "ExtraFoods", panel)
 					extraFoods.rows = {}
 					items[#items + 1] = { object = extraFoods, extraFoods = true }
 					extraStatus = label("")
 				end
 			end
-			dropdown(kind .. "Icon", title .. " macro icon", icons)
+			dropdown(kind .. "Icon", title .. " macro icon", icons, nil, nil, "Choose custom icons in the native /macro editor.")
 			local control = button(kind, title .. " — click/drag", function() ns.PickupSmartConsumable(kind) end)
 			control:RegisterForDrag("LeftButton")
 			control:SetScript("OnDragStart", function() ns.PickupSmartConsumable(kind) end)
-			label("Custom icons use the native /macro editor. See General for shared macro guidance.")
+			help(control, "Click or drag to a Blizzard action bar; Shared macros only. Changed selections may need a second press.")
 		end
 	end
 	local status
-	if not section or section == "general" then status = label("") end
+	if not section or section == "general" then
+		local diagnostics = CreateFrame("Button", prefix .. "Diagnostics", panel, "ExpandBarTemplate")
+		diagnostics:SetSize(340, 32)
+		local caption = diagnostics:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		caption:SetPoint("LEFT", diagnostics, "LEFT", 8, 0)
+		caption:SetText("Diagnostics")
+		items[#items + 1] = { object = diagnostics }
+		status = label("", "DiagnosticsStatus")
+		status:Hide()
+		diagnostics:SetExpandTarget(status)
+		diagnostics:SetOnToggleCallback(function()
+			panel:Refresh()
+			panel:Layout(panel:GetWidth())
+			if parent.UpdateScrollChildRect then parent:UpdateScrollChildRect() end
+		end)
+		help(diagnostics, "Current sources, selections and macro ownership errors."
+			.. "\nOnly unchanged owned actions are maintained; edited/copied blocks are preserved."
+			.. "\nDo not edit #fmm-sc/#fmm-end blocks. Combat and unsaved /macro drafts defer maintenance."
+			.. "\nLegacy /fmm-best-food, /fmm-best-water, /fmm-best-bandage and /fmm-smart-tooltip markers remain supported.")
+	end
 	local gearControls, gearStatus = {}
 	if not section or section == "spec" then
-		label("Spec Swapping — this character")
-		label("Toggle Primary / Secondary with the Spec Swapping Titan entry or /fmm-spec-swap.\n"
-			.. "Only this toggle equips the optional destination set, after confirmed talent activation.\n"
-			.. "Manual talent changes never equip gear. Spec only is the default.")
 		for index = 1, 2 do
 			local groupIndex = index
 			label(ns.SpecGearGroupName(index))
 			local control = CreateFrame("DropdownButton", prefix .. "Gear" .. index, panel, "WowStyle1DropdownTemplate")
 			control:SetSize(340, 26)
 			items[#items + 1] = { object = control }
+			help(control, "Per character. Only the Spec Swapping toggle equips this set after confirmed activation; manual talent changes never equip gear.")
 			control:SetupMenu(function(_, root)
 				local state = ns.SpecGearSnapshot()
 				root:CreateRadio("Spec only (no gear change)", function() return state.mappings[groupIndex] == nil end,
@@ -315,41 +325,27 @@ function ns.CreateSettings(parent, prefix, section)
 		gearStatus = label("")
 	end
 	if not section or section == "raidConsumables" then
-		label("Doctor's Raid Consumables — independent; this character; off by default")
-		button("RaidConsumables", "My Raid Consumables",
+		local control = button("RaidConsumables", "My Raid Consumables",
 			function(self) ns.ShowRaidConsumableMenu(self) end)
-		label("Check the consumables you want to track in one list. Buff goals follow your selections automatically.\n"
-			.. "Separate flask, food, alcohol and safe elixir goals. Out-of-stock goals still count.\n"
-			.. "Potions, runes, utility and unverified weapon enchants are inventory-only.\n"
-			.. "Character-bank counts remain cached while closed; unread counts are unknown, never assumed zero.\n"
-			.. "Titan clicks use one carried usable missing-goal item outside combat. EVERY flask requires\n"
-			.. "a separate confirmation-button click. Macros, bindings and Best Food / Water choices are unchanged.")
+		help(control, "Per character; off by default. Every flask requires its own consumption confirmation; unknown counts are not zero.")
 	end
 	local raidMessages = {}
 	if not section or section == "raidBuffs" then
 		local raidConfig = ns.InitializeRaidBuffs()
-		label("Doctor's Raid Buffs — independent; this character; off by default")
 		check("RaidBuffs", "Enable Doctor's Raid Buffs", function() return raidConfig.enabled end,
-			ns.SetRaidBuffEnabled)
-		label("Checks only your long-duration class buffs, with equivalent single/group ranks.\n"
-			.. "Each buff can be toggled; disabled and own-class buffs never count or request.\n"
-			.. "Unknown player class blocks requests; your class is checked again on every click.\n"
-			.. "Only current group provider classes count; spell knowledge is not verified.\n"
-			.. "One request per left-click: RAID in a raid, PARTY otherwise; never automatic.\n"
-			.. "3-second global / 30-second per-buff cooldown; next missing buff rotates while pending.\n"
-			.. "Configure exact messages per buff: {buff} is the buff name; {player} is YOUR name.\n"
-			.. "Unknown auras are not absent. Ambiguous hybrid roles need a Primary/Secondary profile.\n"
-			.. "Consumables stay in Raid Consumables; no procs, totems, shouts or short-duration buffs.")
+			ns.SetRaidBuffEnabled, "Per character; off by default. One request per Titan click, never automatic."
+				.. "\nDisabled and own-class buffs do not count; unknown auras are not absent."
+				.. "\nCurrent group classes indicate possible providers, not verified spell knowledge."
+				.. "\nRequests use raid/party chat; 3-second global and 30-second per-buff cooldowns.")
 		local options = { { "AUTO", "AUTO" }, { "TANK", "TANK" }, { "MELEE", "MELEE" },
 			{ "CASTER", "CASTER" }, { "HEALER", "HEALER" } }
 		for index = 1, 2 do
 			local group = index
 			dropdown("RaidBuffProfile" .. group, ns.SpecGearGroupName(group) .. " — role profile", options,
 				function() return raidConfig.profiles[group] or "AUTO" end,
-				function(value) ns.SetRaidBuffProfile(group, value) end)
+				function(value) ns.SetRaidBuffProfile(group, value) end,
+				"Choose an explicit role when AUTO cannot resolve a hybrid spec.")
 		end
-		label("Per-buff tracking and exact messages. Save applies this buff only; Escape discards its draft.\n"
-			.. "Restore polite default discards this buff's draft. Settings never send chat.")
 		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do
 			local buff = goal
 			check("RaidBuffEnabled" .. buff.key, buff.name,
@@ -359,6 +355,8 @@ function ns.CreateSettings(parent, prefix, section)
 			input:SetSize(340, 28)
 			input:SetAutoFocus(false)
 			input:SetMaxLetters(255)
+			help(input, "{buff} = buff name; {player} = your name. Save applies this message only; Escape discards its draft."
+				.. "\nRestore polite default discards the draft. Settings never send chat.")
 			local message = { object = input, key = buff.key }
 			items[#items + 1] = message
 			raidMessages[#raidMessages + 1] = message
@@ -393,7 +391,7 @@ function ns.CreateSettings(parent, prefix, section)
 			control.object:OverrideText(state.selected and (state.name .. " x" .. state.count) or "Choose a buff consumable")
 			local snapshot = ns.TitanFoodBuffSnapshot(kind, ns.SmartConsumableSnapshot(kind))
 			control.status:SetText(state.problem or (snapshot and snapshot.buffStatus)
-				or "Smart Food Buffs disabled. Choice remains saved; macros stay normal.")
+				or "")
 		end
 		if extraFoods then
 			local rows, problem = ns.ExtraFoodSettingsSnapshot()
@@ -414,6 +412,7 @@ function ns.CreateSettings(parent, prefix, section)
 						panel:Refresh()
 						panel:Layout(panel:GetWidth())
 					end)
+					help(control, "Checked buff foods bypass Include buff foods in General. Uncheck to remove, even when absent.")
 					row = { object = control, caption = caption }
 					extraFoods.rows[id] = row
 				end
@@ -439,8 +438,8 @@ function ns.CreateSettings(parent, prefix, section)
 				control:OverrideText(caption)
 			end
 			gearStatus:SetText(ns.SpecGearGroupName(state.group) .. " — " .. state.gear
-				.. (state.pending and "\nSwitch pending; mappings locked." or "")
-				.. (state.status and ("\n" .. state.status) or ""))
+				.. (state.pending and " — switch pending; mappings locked" or "")
+				.. (state.status and (" — " .. state.status) or ""))
 		end
 	end
 	function panel:Layout(width)
@@ -448,27 +447,29 @@ function ns.CreateSettings(parent, prefix, section)
 		local y = 0
 		for _, item in ipairs(items) do
 			local object = item.object
-			object:ClearAllPoints()
-			object:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -y)
-			local height = object:GetHeight()
-			if item.label then
-				object:SetWidth(math.max(1, width))
-				height = object:GetStringHeight()
-			elseif item.caption then
-				item.caption:SetWidth(math.max(1, width - 32))
-				height = math.max(height, item.caption:GetStringHeight() + 4)
-			elseif item.extraFoods then
-				object:SetWidth(width)
-				height = 0
-				for _, row in ipairs(object.visibleRows or {}) do
-					row.object:ClearAllPoints()
-					row.object:SetPoint("TOPLEFT", object, "TOPLEFT", 0, -height)
-					row.caption:SetWidth(math.max(1, width - 32))
-					height = height + math.max(26, row.caption:GetStringHeight() + 4) + 8
-				end
-				object:SetHeight(math.max(1, height))
-			else object:SetWidth(math.max(1, math.min(340, width))) end
-			y = y + height + 12
+			if object:IsShown() then
+				object:ClearAllPoints()
+				object:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -y)
+				local height = object:GetHeight()
+				if item.label then
+					object:SetWidth(math.max(1, width))
+					height = object:GetStringHeight()
+				elseif item.caption then
+					item.caption:SetWidth(math.max(1, width - 32))
+					height = math.max(height, item.caption:GetStringHeight() + 4)
+				elseif item.extraFoods then
+					object:SetWidth(width)
+					height = 0
+					for _, row in ipairs(object.visibleRows or {}) do
+						row.object:ClearAllPoints()
+						row.object:SetPoint("TOPLEFT", object, "TOPLEFT", 0, -height)
+						row.caption:SetWidth(math.max(1, width - 32))
+						height = height + math.max(26, row.caption:GetStringHeight() + 4) + 8
+					end
+					object:SetHeight(math.max(1, height))
+				else object:SetWidth(math.max(1, math.min(340, width))) end
+				if height > 0 then y = y + height + 12 end
+			end
 		end
 		self:SetHeight(y)
 	end
@@ -495,9 +496,11 @@ function ns.RegisterSettings()
 		{ "raidBuffs", "Raid Buffs" }, { "spec", "Spec Swapping" },
 	}
 	local rows, pages = {}, {}
-	for index = 1, 2 do
+	for index = 1, #definitions do
 		local row = CreateFrame("Frame", nil, panel, "TabSystemTemplate")
-		row:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, index == 1 and -16 or -50)
+		row.spacing = 8
+		row:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, -16 - (index - 1) * 34)
+		row:Hide()
 		rows[index] = row
 	end
 	local function selectTab(key)
@@ -523,7 +526,7 @@ function ns.RegisterSettings()
 		scroll:Hide()
 		local form = ns.CreateSettings(scroll, "DoctorsTitanExtensions", key)
 		scroll:SetScrollChild(form)
-		pages[#pages + 1] = { key = key, row = row, id = id, scroll = scroll, form = form }
+		pages[#pages + 1] = { key = key, title = title, row = row, id = id, scroll = scroll, form = form }
 	end
 	for _, row in ipairs(rows) do
 		row:SetTabSelectedCallback(function(id)
@@ -534,15 +537,41 @@ function ns.RegisterSettings()
 	end
 	local function layout()
 		local width = panel:GetWidth() > 1 and panel:GetWidth() or 592
+		local available = math.max(1, width - 52)
+		local rowIndex, used, changed = 1, 0, false
+		for _, page in ipairs(pages) do
+			local tab = page.row.tabs[page.id]
+			-- Undo native text constraints before measuring a full label.
+			tab.Text:SetWidth(0)
+			tab:UpdateTabWidth()
+			local tabWidth = tab:GetWidth()
+			local spacing = used > 0 and rows[rowIndex].spacing or 0
+			if used > 0 and used + spacing + tabWidth > available then
+				rowIndex, used, spacing = rowIndex + 1, 0, 0
+			end
+			page.nextRow = rows[rowIndex]
+			changed = changed or page.row ~= page.nextRow
+			used = used + spacing + tabWidth
+		end
+		if changed then
+			for _, row in ipairs(rows) do row:RemoveAllTabs() end
+			for _, page in ipairs(pages) do
+				page.row = page.nextRow
+				page.id = page.row:AddTab(page.title)
+			end
+		end
 		for index, row in ipairs(rows) do
-			row.maxTabWidth = math.max(40, (width - 52) / (index == 1 and 4 or 3) - 8)
-			for _, tab in ipairs(row.tabs) do tab:UpdateTabWidth() end
-			row:MarkDirty()
+			row:SetShown(index <= rowIndex)
+			if index <= rowIndex then row:MarkDirty() end
 		end
 		for _, page in ipairs(pages) do
-			page.form:Layout(math.max(1, width - 52))
+			page.scroll:ClearAllPoints()
+			page.scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, -26 - rowIndex * 34)
+			page.scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -32, 20)
+			page.form:Layout(available)
 			page.scroll:UpdateScrollChildRect()
 		end
+		if panel.selectedTab then selectTab(panel.selectedTab) end
 	end
 	panel:SetScript("OnSizeChanged", layout)
 	panel:HookScript("OnShow", layout)
