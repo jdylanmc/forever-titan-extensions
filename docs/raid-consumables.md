@@ -1,9 +1,9 @@
 # Doctor's Raid Consumables
 
 Click-to-use is **off by default**, including existing character configurations.
-Tracking and hover inventory remain independent of this flag. The integration
-owner exposes the checkbox through `ns.SetRaidConsumableClickToUse(bool)`; the
-saved character field and snapshot field are `clickToUse`. Turning it off
+Tracking and hover inventory remain independent of this flag. The **Enable
+click-to-use** checkbox calls `ns.SetRaidConsumableClickToUse(bool)`; the saved
+character field and snapshot field are `clickToUse`. Turning it off
 immediately disarms the secure target and cancels pending flask confirmation.
 
 [Current-class raid reagents](raid-reagents.md) are additional inventory-only

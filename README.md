@@ -16,8 +16,10 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   in its dedicated settings tab, retained supported bag discoveries, and confirmed
   core-only class/spec preset replacements for all nine classes. Separate flask
   and safe elixir goals, grouped
-  bag and cached character-bank counts, and one missing-goal item per Titan
-  click. Every flask requires its own secure confirmation-button click.
+  bag and cached character-bank counts, and current-class raid spell reagent
+  inventory. Click-to-use defaults off, including existing configurations;
+  opting in allows one missing-goal item per Titan click. Every flask requires
+  its own secure confirmation-button click.
   Unknown auras fail closed; potions, runes, utility and unverified weapon
   enchants are inventory-only. [Configuration, sources and acceptance](docs/raid-consumables.md).
 - **Doctor's Raid Buffs**: opt-in player-only long-duration class-buff checks.
