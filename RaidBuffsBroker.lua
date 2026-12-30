@@ -2,6 +2,120 @@ local _, ns = ...
 local events = CreateFrame("Frame")
 local object
 local elapsed = 0
+local root, overlay, bounds, armed, clicked
+
+local function outsideCombat()
+	local ok, combat = pcall(InCombatLockdown)
+	return ok and not (issecretvalue and issecretvalue(combat)) and combat == false
+end
+
+local function number(value)
+	return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
+		and value == value and math.abs(value) < 10000000
+end
+
+local function geometry()
+	local frame = _G.TitanPanelDoctorsRaidBuffsButton
+	if not frame or not object or frame.ldb_obj ~= object or not frame:IsVisible() then return end
+	local left, bottom, width, height = frame:GetLeft(), frame:GetBottom(), frame:GetWidth(), frame:GetHeight()
+	local scale, base, level = frame:GetEffectiveScale(), UIParent:GetEffectiveScale(), frame:GetFrameLevel()
+	if not number(left) or not number(bottom) or not number(width) or not number(height)
+		or width <= 0 or height <= 0 or not number(scale) or scale <= 0
+		or not number(base) or base <= 0 or not number(level) then return end
+	local ratio = scale / base
+	local rect = { frame = frame, left = left * ratio, bottom = bottom * ratio,
+		width = width * ratio, height = height * ratio, strata = frame:GetFrameStrata(), level = level + 1 }
+	if not number(rect.left) or not number(rect.bottom) or not number(rect.width) or not number(rect.height) then return end
+	for _, key in ipairs({ "ForeverMacroManagerFood", "ForeverMacroManagerWater",
+		"ForeverMacroManagerBandage", "ForeverMacroManagerSpecGear", "DoctorsRaidConsumables" }) do
+		local other = _G["TitanPanel" .. key .. "Button"]
+		if other and other:IsVisible() then
+			local x, y, w, h, s = other:GetLeft(), other:GetBottom(), other:GetWidth(), other:GetHeight(), other:GetEffectiveScale()
+			if not number(x) or not number(y) or not number(w) or not number(h) or not number(s) then return end
+			x, y, w, h = x * s / base, y * s / base, w * s / base, h * s / base
+			if rect.left < x + w and x < rect.left + rect.width
+				and rect.bottom < y + h and y < rect.bottom + rect.height then return end
+		end
+	end
+	return rect
+end
+
+local function sameBounds(a, b)
+	return a and b and a.frame == b.frame and a.left == b.left and a.bottom == b.bottom
+		and a.width == b.width and a.height == b.height and a.strata == b.strata and a.level == b.level
+end
+
+local function notice(message)
+	ns.AnnouncementNotice("Raid Buffs: " .. message)
+end
+
+local function clear()
+	overlay:SetAttribute("type1", nil)
+	overlay:SetAttribute("spell1", nil)
+	overlay:SetAttribute("unit", nil)
+end
+
+local function setAction(action)
+	clear()
+	if action and action.kind == "spell" then
+		overlay:SetAttribute("spell1", action.spell)
+		overlay:SetAttribute("unit", "player")
+		overlay:SetAttribute("type1", "spell")
+	end
+end
+
+local function showTooltip(button)
+	GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
+	ns.AddRaidBuffTooltip(GameTooltip)
+	GameTooltip:Show()
+end
+
+local function create()
+	root = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+	root:SetSize(1, 1)
+	root:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+	root:SetFrameStrata("FULLSCREEN_DIALOG")
+	root:EnableMouse(false)
+	RegisterStateDriver(root, "visibility", "[combat] hide; show")
+	overlay = CreateFrame("Button", "DoctorsRaidBuffsTitanClick", root, "SecureActionButtonTemplate")
+	overlay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	overlay:SetAttribute("useOnKeyDown", false)
+	overlay:EnableMouse(true)
+	overlay:Hide()
+	overlay:SetScript("PreClick", function(_, mouse)
+		clicked = nil
+		if not outsideCombat() then return end
+		local action, problem = ns.RaidBuffClickAction()
+		if mouse == "LeftButton" and sameBounds(bounds, geometry()) and ns.SameRaidBuffAction(armed, action) then
+			clicked = action
+			setAction(action)
+		else
+			clear()
+			if mouse == "LeftButton" then notice(problem or "Selection changed; no action. Click again after it settles.") end
+		end
+	end)
+	-- Native secure OnClick alone casts; the hook handles only the disjoint chat action.
+	overlay:HookScript("OnClick", function(_, mouse)
+		if not outsideCombat() then return end
+		if mouse == "RightButton" then ns.ShowRaidBuffMenu()
+		elseif mouse == "LeftButton" and clicked and clicked.kind == "request" then
+			local _, message = ns.RequestNextRaidBuff(clicked)
+			notice(message)
+		end
+	end)
+	overlay:HookScript("PostClick", function()
+		clicked = nil
+		if not outsideCombat() then return end
+		clear()
+		armed = nil
+	end)
+	overlay:SetScript("OnEnter", showTooltip)
+	local function hideTooltip(self)
+		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+	end
+	overlay:SetScript("OnLeave", hideTooltip)
+	overlay:HookScript("OnHide", hideTooltip)
+end
 
 function ns.ShowRaidBuffMenu()
 	return ns.OpenSettingsTab and ns.OpenSettingsTab("raidBuffs") or false
@@ -15,6 +129,23 @@ local function sync()
 		or not state.channel and "No group" or state.unknown > 0 and state.missing .. " missing / aura unknown"
 		or state.missing .. " missing"
 	if state.enabled and state.coverage then object.text = object.text .. " / role unknown" end
+	if not outsideCombat() then armed, clicked = nil, nil; return end
+	local rect = geometry()
+	if not state.enabled or state.playerClass ~= "DRUID" or not rect then
+		if overlay then clear(); overlay:Hide() end
+		bounds, armed, clicked = nil, nil, nil
+		return
+	end
+	if not root then create() end
+	if not sameBounds(bounds, rect) then
+		overlay:ClearAllPoints()
+		overlay:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", rect.left, rect.bottom)
+		overlay:SetSize(rect.width, rect.height)
+		bounds = rect
+	end
+	armed = ns.RaidBuffClickAction()
+	setAction(armed)
+	overlay:Show()
 end
 
 local function register()
@@ -27,8 +158,14 @@ local function register()
 		OnClick = function(_, mouse)
 			if mouse == "RightButton" then ns.ShowRaidBuffMenu()
 			elseif mouse == "LeftButton" then
+				local state = ns.RaidBuffSnapshot()
+				if not outsideCombat() then notice("Combat state blocked or unknown; no action."); return end
+				if state.enabled and state.playerClass == "DRUID" then
+					notice("Use the visible Titan secure target, outside combat.")
+					return
+				end
 				local _, message = ns.RequestNextRaidBuff()
-				ns.AnnouncementNotice("Raid Buffs: " .. message)
+				notice(message)
 			end
 		end,
 	})
@@ -36,12 +173,15 @@ local function register()
 end
 
 ns.WatchRaidBuffs(sync)
-events:RegisterEvent("PLAYER_LOGIN")
-events:RegisterEvent("ADDON_LOADED")
-events:SetScript("OnEvent", register)
+for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD",
+	"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do events:RegisterEvent(event) end
+events:SetScript("OnEvent", function()
+	register()
+	sync()
+end)
 events:SetScript("OnUpdate", function(_, delta)
 	elapsed = elapsed + delta
-	if elapsed < 1 then return end
+	if elapsed < 0.2 then return end
 	elapsed = 0
 	register()
 	sync()

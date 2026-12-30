@@ -68,6 +68,7 @@ goals, missing counts, unknown-aura counts and requests. There is no separate
 missing-percentage metric. Re-enabling restores tracking subject to class,
 role and current composition, without changing its exact message or cooldown.
 Own-class toggles remain saved but cannot override own-class request exclusion.
+For a current druid, tracked Mark/Gift also controls the self-cast action below.
 Settings, hover and request rotation put Wisdom before Kings for an explicitly
 selected druid HEALER profile, preserving other buff order and message drafts.
 Existing saved messages, overall enable and role profiles are preserved;
@@ -95,7 +96,9 @@ buffs/roles need verified evidence before expanding the catalogue.
 
 ## Requests and messages
 
-One actual broker **left-click** requests the next eligible missing goal:
+For a current druid, an actual Titan **left-click**, outside combat, first
+casts tracked missing/expiring Mark/Gift on **yourself**. Other actual broker
+left-clicks request the next eligible missing goal:
 **RAID** when in a raid, **PARTY** otherwise. No requests out of group, from
 login, aura/roster/talent events, tooltip/settings, timers or retries.
 Unreadable/incomplete group composition blocks requests.
@@ -130,8 +133,45 @@ not the provider's. Substitution is literal-safe (percent signs are not format
 strings); other placeholders remain unchanged. User message text is used
 exactly: no added prefix, suffix, recipient or politeness. Empty/control-character
 messages and substituted messages over 255 bytes are rejected, not rewritten
-or split. An unreadable player name blocks sending. No casts, protected
-consumable actions, macro changes, bindings or automatic announcements.
+or split. An unreadable player name blocks sending. Requests never cast or
+consume; no macro changes, bindings or automatic announcements.
+
+## Druid self-cast
+
+Enabled, tracked Mark/Gift stays **Available / Yourself**, including solo,
+with a HEALER profile or an incomplete roster. This describes self-provider
+potential, not guaranteed spell knowledge. A red missing or orange expiring
+self aura is a cast candidate; green skips to the next missing or orange
+expiring tracked teammate request, preserving role priority, exact messages
+and chat cooldowns. The bar still counts missing goals, not expiring goals.
+Gray/unknown self aura does nothing, never blindly refreshes.
+
+Check `C_SpellBook.IsSpellKnown` highest rank first. Prefer the highest known
+Gift of the Wild only when its exact reagent is currently carried:
+21849 → 17021 Wild Berries; 21850 → 17026 Wild Thornroot.
+Use the existing verified reagent map. A known zero count for that rank falls
+back to the highest known Mark of the Wild, not a lower Gift with another
+reagent. Bank, reagent-bank and account-bank stock cannot authorize Gift.
+Unknown/erroring/restricted knowledge or stock fails closed; no known
+Mark/Gift means no action and never an own-class chat request.
+
+The separate native Titan `SecureActionButtonTemplate` overlay dispatches one
+numeric `spell1` with `type1 = "spell"` and `unit = "player"` on real left-button
+**up** only. Native `OnClick` is preserved, not called from Lua. Its chat hook
+handles only a disjoint request action: a cast click cannot also send chat.
+No consumable click-to-use flag is needed; the overall Raid Buffs enable and
+Mark/Gift tracking toggle control this behavior. Other classes do not gain
+self-casting.
+
+Outside combat, PreClick rechecks current aura freshness, class, tracking,
+knowledge, exact bag reagent, selected action and Titan bounds. A changed
+action or moved/hidden/overlapping known Titan target clears the action rather
+than casting/requesting a substitute. PostClick clears spell attributes.
+A native visibility driver hides the secure layer in combat; no protected
+creation, attributes or geometry are changed there. No casting from events,
+timers, hovering, settings, broker fallback callbacks or retries. Mana,
+cooldown, form and native targeting restrictions can reject a cast; there is
+no second action or automatic fallback after dispatch.
 
 Unknown/restricted/erroring aura reads are **unknown**, never absent.
 For every equivalent spell `C_Secrets.ShouldSpellAuraBeSecret` must explicitly
@@ -191,6 +231,14 @@ Blizzard mirror `Gethe/wow-ui-source` Forever revision
   show why retail hybrid-spec mappings cannot be reused.
 - [Chat documentation](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua):
   `C_ChatInfo.SendChatMessage` has native restrictions.
+- [Secure templates](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_FrameXML/SecureTemplates.lua):
+  native spell action accepts a numeric spell ID and passes its configured
+  unit to native dispatch; the addon does not call any cast API.
+- [Spell knowledge and reagent evidence](raid-reagents.md#native-api-proof-and-acceptance-gap)
+  and [item count contract](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua):
+  `IsSpellKnown` returns a boolean for the player's current knowledge;
+  `GetItemCount` explicitly excludes all banks with its four false flags.
+  Self-cast contracts rechecked **2026-12-30**; not game execution.
 
 ## Native acceptance pending
 
@@ -226,3 +274,13 @@ After independent integrated review and authorized installation:
     Verify shorter actual durations use 33%, missing is red, unknown is neutral,
     and all Unavailable rows remain gray. Check scaled/screen-edge alignment,
     roster/toggle redraws, native tooltip reuse and hide without stale cells.
+11. On a druid, enable Raid Buffs and track Mark/Gift, including solo and HEALER.
+    Click with a known Gift and its carried reagent: exactly one Gift on self,
+    no chat. Remove that reagent: highest known Mark instead, no chat. Verify
+    no lower Gift substitution or bank-stock authorization.
+12. Fresh green self buff skips to a missing teammate request; orange self
+    refreshes. Unknown aura/knowledge/stock, disabled tracking/plugin, combat,
+    changed selection/bounds and missing Titan target must not cast or chat.
+    Right-click still opens settings. Verify native hardware authorization,
+    rank selection, reagent consumption, taint logs and unchanged other helpers
+    after authorized SOURCE-only installation and user reload.

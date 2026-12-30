@@ -215,8 +215,15 @@ function ns.RaidBuffSnapshot()
 	return state
 end
 
-function ns.RequestNextRaidBuff()
-	local state = ns.RaidBuffSnapshot()
+local function expiringGoals(model)
+	local keys = {}
+	for _, row in ipairs(model.available) do
+		if row.color == "ff8000" then keys[row.goal.key] = true end
+	end
+	return keys
+end
+
+local function requestAction(state, expiring)
 	if not state.enabled then return false, "Disabled; enable Doctor's Raid Buffs in settings." end
 	if state.playerClassUnknown then return false, "Player class unknown; no request sent." end
 	if state.groupUnknown then return false, "Group composition unknown; no request sent." end
@@ -230,7 +237,8 @@ function ns.RequestNextRaidBuff()
 		local index = (nextIndex + offset - 1) % count + 1
 		local goal = ordered[index]
 		for _, row in ipairs(state.goals) do
-			if row.goal == goal and row.eligible and row.status == "missing"
+			if row.goal == goal and row.eligible
+				and (row.status == "missing" or expiring and expiring[goal.key])
 				and (not pending[goal.key] or now - pending[goal.key] >= BUFF_SECONDS) then
 				local name = call(UnitName, "player")
 				if not text(name) or name:find("[%c|{}]") then return false, "Player name unavailable; no request sent." end
@@ -243,18 +251,30 @@ function ns.RequestNextRaidBuff()
 				end)
 				if #message > 255 or message:find("[%c]") then return false, "Message exceeds chat limits; no request sent." end
 				if not C_ChatInfo or not C_ChatInfo.SendChatMessage then return false, "Chat API unavailable." end
-				lastAttempt = now
-				local ok = pcall(C_ChatInfo.SendChatMessage, message, state.channel)
-				if not ok then return false, "Chat unavailable or restricted; no automatic retry." end
-				pending[goal.key], nextIndex = now, index % count + 1
-				ns.RefreshRaidBuffs()
-				return true, "Requested " .. goal.name .. " in " .. state.channel .. "; pending for 30 seconds."
+				return { kind = "request", key = goal.key, index = index, count = count,
+					message = message, channel = state.channel, name = goal.name, now = now }
 			end
 		end
 	end
 	if state.missing > 0 then return false, "Missing buffs already requested; pending cooldown (30 seconds)." end
 	if state.unknown > 0 then return false, "Aura status unknown; unknown buffs are never requested." end
 	return false, "No eligible missing buffs; absent provider classes are not requested."
+end
+
+function ns.RequestNextRaidBuff(expected)
+	local model = expected and ns.RaidBuffAvailabilitySnapshot()
+	local state = model and model.state or ns.RaidBuffSnapshot()
+	local action, problem = requestAction(state, model and state.playerClass == "DRUID" and expiringGoals(model))
+	if not action then return false, problem end
+	if expected and not ns.SameRaidBuffAction(expected, action) then
+		return false, "Selection changed; no request sent."
+	end
+	lastAttempt = action.now
+	local ok = pcall(C_ChatInfo.SendChatMessage, action.message, action.channel)
+	if not ok then return false, "Chat unavailable or restricted; no automatic retry." end
+	pending[action.key], nextIndex = action.now, action.index % action.count + 1
+	ns.RefreshRaidBuffs()
+	return true, "Requested " .. action.name .. " in " .. action.channel .. "; pending for 30 seconds."
 end
 
 function ns.RaidBuffAvailabilitySnapshot()
@@ -301,8 +321,67 @@ function ns.RaidBuffAvailabilitySnapshot()
 	return model
 end
 
+local function selfSpell()
+	local ranks = ns.RAID_REAGENT_SPELLS and ns.RAID_REAGENT_SPELLS.DRUID
+	ranks = ranks and ranks[1]
+	if not ranks or not C_SpellBook or type(C_SpellBook.IsSpellKnown) ~= "function" then
+		return nil, "Known spells unavailable; no action."
+	end
+	local gifts = {}
+	for _, record in ipairs(ranks) do gifts[record[1]] = true end
+	for rank = #ranks, 1, -1 do
+		local spell, reagent = unpack(ranks[rank])
+		local known = call(C_SpellBook.IsSpellKnown, spell)
+		if type(known) ~= "boolean" then return nil, "Known spells unknown; no action." end
+		if known then
+			local count = C_Item and call(C_Item.GetItemCount, reagent, false, false, false, false)
+			if not number(count) or count ~= math.floor(count) then return nil, "Reagent stock unknown; no action." end
+			if count > 0 then return spell end
+			break
+		end
+	end
+	local spells = goalByKey("mark").spells
+	for rank = #spells, 1, -1 do
+		local spell = spells[rank]
+		if not gifts[spell] then
+			local known = call(C_SpellBook.IsSpellKnown, spell)
+			if type(known) ~= "boolean" then return nil, "Known spells unknown; no action." end
+			if known then return spell end
+		end
+	end
+	return nil, "Mark/Gift of the Wild not known; no action."
+end
+
+function ns.SameRaidBuffAction(a, b)
+	return a and b and a.kind == b.kind and a.key == b.key and a.spell == b.spell
+		and a.message == b.message and a.channel == b.channel
+end
+
+function ns.RaidBuffClickAction()
+	local model = ns.RaidBuffAvailabilitySnapshot()
+	local state = model.state
+	if not state.enabled then return nil, "Disabled; enable Doctor's Raid Buffs in settings." end
+	if call(InCombatLockdown) ~= false then return nil, "Combat state blocked or unknown; no action." end
+	if state.playerClassUnknown then return nil, "Player class unknown; no action." end
+	if state.playerClass == "DRUID" then
+		for _, row in ipairs(model.available) do
+			if row.goal.key == "mark" then
+				if row.color == "808080" then return nil, "Self aura status unknown; no action." end
+				if row.color == "ff0000" or row.color == "ff8000" then
+					local spell, problem = selfSpell()
+					if not spell then return nil, problem end
+					return { kind = "spell", key = "mark", spell = spell }
+				end
+			end
+		end
+	end
+	local action, problem = requestAction(state, state.playerClass == "DRUID" and expiringGoals(model))
+	return action or nil, problem
+end
+
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",
-	"UNIT_AURA", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do
+	"UNIT_AURA", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "PLAYER_ROLES_ASSIGNED",
+	"SPELLS_CHANGED", "BAG_UPDATE_DELAYED" }) do
 	events:RegisterEvent(event)
 end
 events:SetScript("OnEvent", function(_, event, unit)

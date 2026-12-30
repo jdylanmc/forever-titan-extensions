@@ -24,6 +24,14 @@ local function setup(saved, broker, preserve)
 	ns.SpecGearGroupName = function(index) return index == 1 and "Primary" or "Secondary" end
 	ns.AnnouncementNotice = function(message) world.messages[#world.messages + 1] = message end
 	world:load("RaidBuffCatalog.lua")
+	ns.RAID_CONSUMABLES = {}
+	world:load("RaidReagentCatalog.lua")
+	world.known, world.counts = {}, {}
+	env.C_SpellBook.IsSpellKnown = function(id) return world.known[id] == true end
+	env.C_Item.GetItemCount = function(id, bank, uses, reagentBank, accountBank)
+		assert.is_false(bank); assert.is_false(uses); assert.is_false(reagentBank); assert.is_false(accountBank)
+		return world.counts[id] or 0
+	end
 	world:load("NativeTooltipColumns.lua")
 	world:load("RaidBuffs.lua")
 	world:load("RaidBuffsTooltip.lua")
@@ -51,6 +59,55 @@ local function setup(saved, broker, preserve)
 		return table.concat(lines, "\n")
 	end
 	if broker then
+		local create = env.CreateFrame
+		env.CreateFrame = function(kind, name, parent, template)
+			local frame = create(kind, name, parent, template)
+			if template and template:find("Secure", 1, true) then
+				frame.attributes = {}
+				function frame:SetAttribute(key, value)
+					assert.is_false(world.combat == true, "No protected attribute writes in combat")
+					self.attributes[key] = value
+				end
+				function frame:RegisterForClicks(...) self.clicks = { ... } end
+				for _, method in ipairs({ "Show", "Hide", "SetPoint", "SetSize", "ClearAllPoints" }) do
+					local original = frame[method]
+					frame[method] = function(self, ...)
+						assert.is_false(world.combat == true, "No protected geometry writes in combat")
+						return original(self, ...)
+					end
+				end
+				if template == "SecureActionButtonTemplate" then
+					frame:SetScript("OnClick", function(self, mouse)
+						if mouse == "LeftButton" and self.attributes.type1 == "spell" then
+							world.casts = (world.casts or 0) + 1
+							world.castSpell, world.castUnit = self.attributes.spell1, self.attributes.unit
+						end
+					end)
+					frame.nativeClick = frame.scripts.OnClick
+				end
+			end
+			return frame
+		end
+		env.RegisterStateDriver = function(frame, _, driver) frame.driver = driver end
+		env.GameTooltip = nativeTooltip(world)
+		function world:attachRaidTitan()
+			local titan = env.CreateFrame("Button", "TitanPanelDoctorsRaidBuffsButton", env.UIParent)
+			titan.ldb_obj = self.objects.DoctorsRaidBuffs
+			titan.left, titan.bottom = 100, 700
+			titan:SetSize(160, 20)
+			env.TitanPanelDoctorsRaidBuffsButton = titan
+			self.titan = titan
+			ns.RefreshRaidBuffs()
+			return self.named.DoctorsRaidBuffsTitanClick
+		end
+		function world:secureClick(mouse)
+			local button = self.named.DoctorsRaidBuffsTitanClick
+			assert.is_truthy(button)
+			if self.combat or not button:IsVisible() then return end
+			button:Fire("PreClick", mouse or "LeftButton")
+			button:Fire("OnClick", mouse or "LeftButton")
+			button:Fire("PostClick", mouse or "LeftButton")
+		end
 		local library = {}
 		function library:GetDataObjectByName(name) return world.objects[name] end
 		function library:NewDataObject(name, object) world.objects[name] = object; return object end
@@ -64,6 +121,210 @@ local function setup(saved, broker, preserve)
 end
 
 describe("Doctor's Raid Buffs", function()
+	describe("druid hardware self casting", function()
+		local function druid(broker)
+			local world, ns = setup(nil, broker)
+			world.units.player, world.party, world.role = "DRUID", false, "HEALER"
+			ns.SetRaidBuffProfile(1, "HEALER")
+			world.known[9885] = true
+			return world, ns
+		end
+
+		it("keeps tracked Wild available solo for a healer and excludes disabled tracking", function()
+			local world, ns = druid()
+			local model = ns.RaidBuffAvailabilitySnapshot()
+			assert.equals("mark", model.available[1].goal.key)
+			assert.same({ "Yourself" }, model.available[1].providers)
+			assert.equals("ff0000", model.available[1].color)
+			assert.same({ kind = "spell", key = "mark", spell = 9885 }, ns.RaidBuffClickAction())
+			ns.SetRaidBuffGoalEnabled("mark", false)
+			assert.equals(0, #ns.RaidBuffAvailabilitySnapshot().available)
+			assert.is_nil(ns.RaidBuffClickAction())
+			assert.equals(0, #world.chat)
+		end)
+
+		it("uses the highest known Gift and only its verified bag reagent, otherwise highest Mark", function()
+			local world, ns = druid()
+			world.known[21849], world.known[21850], world.counts[17021], world.counts[17026] = true, true, 9, 1
+			assert.equals(21850, ns.RaidBuffClickAction().spell)
+			world.counts[17026] = 0
+			assert.equals(9885, ns.RaidBuffClickAction().spell)
+			world.known[21850] = false
+			assert.equals(21849, ns.RaidBuffClickAction().spell)
+			world.counts[17021], world.known[9885], world.known[5232] = 0, false, true
+			assert.equals(5232, ns.RaidBuffClickAction().spell)
+			assert.equals(0, #world.chat)
+		end)
+
+		it("casts missing or orange self aura once without chat and skips green to a teammate request", function()
+			local world, ns = druid(true)
+			world.party, world.members, world.units.party1 = true, 1, "PRIEST"
+			world.known[21850], world.counts[17026] = true, 1
+			local button = world:attachRaidTitan()
+			assert.equals(button.nativeClick, button.scripts.OnClick)
+			assert.same({ "LeftButtonUp", "RightButtonUp" }, button.clicks)
+			assert.equals("[combat] hide; show", button.parent.driver)
+			assert.is_false(button.attributes.useOnKeyDown)
+			assert.equals(21850, button.attributes.spell1)
+			assert.equals("player", button.attributes.unit)
+			world:secureClick()
+			assert.equals(1, world.casts); assert.equals(21850, world.castSpell)
+			assert.equals("player", world.castUnit); assert.equals(0, #world.chat)
+			assert.is_nil(button.attributes.type1); assert.is_nil(button.attributes.spell1)
+			assert.is_nil(button.attributes.unit)
+			world.auras[21850] = { spellId = 21850, duration = 3600, expirationTime = world.now + 599 }
+			ns.RefreshRaidBuffs()
+			world:secureClick()
+			assert.equals(2, world.casts); assert.equals(0, #world.chat)
+			world.auras[21850].expirationTime = world.now + 600
+			ns.RefreshRaidBuffs()
+			world:secureClick()
+			assert.equals(2, world.casts); assert.equals(1, #world.chat)
+			assert.equals("PARTY", world.chat[1].channel)
+			assert.matches("Power Word: Fortitude", world.chat[1].message)
+			ns.RefreshRaidBuffs()
+			world:secureClick()
+			assert.equals(1, #world.chat)
+			world.auras[21850].expirationTime = world.now + 3600
+			world.now = world.now + 3
+			ns.RefreshRaidBuffs()
+			world:secureClick()
+			assert.equals(2, #world.chat); assert.matches("Divine Spirit", world.chat[2].message)
+		end)
+
+		it("casts Mark without the highest Gift reagent and lets tracking off proceed to raid requests", function()
+			local world, ns = druid(true)
+			world.known[21850], world.known[21849], world.counts[17021] = true, true, 10
+			world:attachRaidTitan()
+			world:secureClick()
+			assert.equals(1, world.casts); assert.equals(9885, world.castSpell)
+			assert.equals("player", world.castUnit); assert.equals(0, #world.chat)
+			world.raid, world.members = true, 2
+			world.units.raid1, world.units.raid2 = "DRUID", "PRIEST"
+			ns.SetRaidBuffGoalEnabled("mark", false)
+			world:secureClick()
+			assert.equals(1, world.casts); assert.equals(1, #world.chat)
+			assert.equals("RAID", world.chat[1].channel)
+			assert.matches("Power Word: Fortitude", world.chat[1].message)
+		end)
+
+		it("skips fresh self and teammate buffs but requests the next orange tracked teammate buff", function()
+			local world, ns = druid(true)
+			world.party, world.members, world.units.party1 = true, 1, "PRIEST"
+			world:aura(1126)
+			world.auras[1243] = { spellId = 1243, duration = 3600, expirationTime = world.now + 599 }
+			world:attachRaidTitan()
+			world:secureClick()
+			assert.equals(1, #world.chat); assert.matches("Power Word: Fortitude", world.chat[1].message)
+			assert.is_nil(world.casts)
+			world.auras[1243].expirationTime = world.now + 3600
+			world.now = world.now + 3
+			ns.RefreshRaidBuffs()
+			world:secureClick()
+			assert.equals(2, #world.chat); assert.matches("Divine Spirit", world.chat[2].message)
+			assert.is_nil(world.casts)
+		end)
+
+		it("never casts, chats or retries from refreshes, broker fallback or combat", function()
+			local world, ns = druid(true)
+			local button = world:attachRaidTitan()
+			world:tick(1); world:event("BAG_UPDATE_DELAYED"); world:event("SPELLS_CHANGED")
+			assert.is_nil(world.casts); assert.equals(0, #world.chat)
+			world.objects.DoctorsRaidBuffs.OnClick(nil, "LeftButton")
+			assert.is_nil(world.casts); assert.equals(0, #world.chat)
+			world.combat = true
+			world:event("PLAYER_REGEN_DISABLED"); ns.RefreshRaidBuffs(); world:tick(1)
+			world:secureClick(); world.objects.DoctorsRaidBuffs.OnClick(nil, "LeftButton")
+			assert.is_nil(ns.RaidBuffClickAction())
+			assert.is_nil(world.casts); assert.equals(0, #world.chat)
+			world.combat = false
+			world:event("PLAYER_REGEN_ENABLED")
+			world:secureClick("RightButton")
+			assert.equals("raidBuffs", world.openedTab)
+			assert.equals(0, #world.chat); assert.is_nil(world.casts)
+			ns.SetRaidBuffEnabled(false)
+			assert.is_false(button:IsVisible())
+			assert.is_nil(button.attributes.type1); assert.is_nil(ns.RaidBuffClickAction())
+		end)
+
+		it("fails closed for unknown aura, spell knowledge, count, combat and player class", function()
+			for _, change in ipairs({
+				function(world) world.auraSecrets[1126] = true end,
+				function(world) world:aura(1126, world.now + 800) end,
+				function(world) world.auraError = true end,
+				function(world) world.env.C_SpellBook.IsSpellKnown = function() error("restricted") end end,
+				function(world) world.env.C_SpellBook.IsSpellKnown = function() return "yes" end end,
+				function(world) local secret = {}; world.secrets[secret] = true
+					world.env.C_SpellBook.IsSpellKnown = function() return secret end end,
+				function(world) world.known = {} end,
+				function(world) world.known[21850] = true
+					world.env.C_Item.GetItemCount = function() error("restricted") end end,
+				function(world) world.known[21850] = true
+					world.env.C_Item.GetItemCount = function() return -1 end end,
+				function(world) world.known[21850] = true
+					local secret = {}; world.secrets[secret] = true
+					world.env.C_Item.GetItemCount = function() return secret end end,
+				function(world) world.env.InCombatLockdown = function() return nil end end,
+				function(world) world.units.player = nil end,
+			}) do
+				local world, ns = druid()
+				change(world)
+				assert.is_nil(ns.RaidBuffClickAction())
+				assert.is_nil(world.casts); assert.equals(0, #world.chat)
+			end
+		end)
+
+		it("does not substitute a changed aura, reagent, class, setting, target geometry or chat goal on click", function()
+			for _, change in ipairs({
+				function(world) world:aura(1126) end,
+				function(world) world.auraSecrets[1126] = true end,
+				function(world) world.counts[17026] = 0 end,
+				function(world) world.units.player = "MAGE" end,
+				function(_, ns) ns.InitializeRaidBuffs().buffEnabled.mark = false end,
+				function(_, ns) ns.InitializeRaidBuffs().enabled = false end,
+				function(world) world.titan.left = 300 end,
+				function(world) world.titan:Hide() end,
+				function(world) world.titan.ldb_obj = {} end,
+			}) do
+				local world, ns = druid(true)
+				world.known[21850], world.counts[17026] = true, 1
+				local button = world:attachRaidTitan()
+				change(world, ns)
+				world:secureClick()
+				assert.is_nil(world.casts); assert.equals(0, #world.chat)
+				assert.is_nil(button.attributes.type1)
+			end
+			local world, ns = druid(true)
+			world.party, world.members, world.units.party1 = true, 1, "PRIEST"
+			world:aura(1126)
+			world:attachRaidTitan()
+			world:aura(1243)
+			world:secureClick()
+			assert.is_nil(world.casts); assert.equals(0, #world.chat)
+			ns.RefreshRaidBuffs()
+			world:secureClick()
+			assert.equals(1, #world.chat); assert.matches("Divine Spirit", world.chat[1].message)
+		end)
+
+		it("hides on hidden or overlapping known Titan targets and preserves scaled placement", function()
+			local world, ns = druid(true)
+			local button = world:attachRaidTitan()
+			world.titan:SetScale(0.8)
+			ns.RefreshRaidBuffs()
+			assert.equals(80, button:GetLeft())
+			assert.equals(128, button:GetWidth())
+			local other = world.env.CreateFrame("Button", nil, world.env.UIParent)
+			other.left, other.bottom = 80, 560
+			other:SetSize(128, 16)
+			world.env.TitanPanelDoctorsRaidConsumablesButton = other
+			ns.RefreshRaidBuffs()
+			assert.is_false(button:IsVisible()); assert.is_nil(button.attributes.type1)
+			other:Hide(); ns.RefreshRaidBuffs()
+			assert.is_true(button:IsVisible())
+			world.titan:Hide(); ns.RefreshRaidBuffs()
+			assert.is_false(button:IsVisible()); assert.equals(0, #world.chat)
+		end)
+	end)
 	it("checks only player auras and accepts every verified single/group equivalent", function()
 		local world, ns = setup()
 		for _, goal in ipairs(ns.RAID_BUFF_GOALS) do

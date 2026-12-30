@@ -28,7 +28,11 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   Per-buff toggles default on; disabled and own-class buffs never count or
   request. Unknown player class blocks requests without using cached identity.
   Own-class buffs may appear Available as **Yourself**, without becoming requests.
-  Each click requests the next missing buff in raid/party chat, with exact
+  A druid's Titan click casts missing/expiring tracked Mark/Gift on self outside
+  combat: highest known Gift with its carried reagent, otherwise highest known
+  Mark. Fresh self buffs skip to the next missing/expiring teammate request; unknown
+  self data fails closed. A cast click never sends chat.
+  Other clicks request the next missing buff in raid/party chat, with exact
   per-buff messages, pending rotation and cooldowns. Unknown auras/roles are
   explicit; no automatic requests. [Roles, sources and acceptance](docs/raid-buffs.md).
 
@@ -80,8 +84,9 @@ Show/hide/position entries in Titan's plugin/bar settings.
 Best Water, Raid Buffs and Raid Consumables use the short Titan labels
 **Drinks:**, **Buffs:** and **Consumables:**. Full settings and tooltip names
 remain unchanged; Titan's show-label preference still controls label visibility.
-Left-click a consumable entry to consume outside combat; Raid Buffs requests
-one buff instead. Hide does not disable a helper.
+Left-click a consumable entry to consume outside combat; Raid Buffs casts one
+eligible druid self buff or requests one teammate buff instead.
+Hide does not disable a helper.
 
 Selection, cooldowns, range and target restrictions remain native checks.
 Combat never changes protected targets or macros; inventory updates wait until
