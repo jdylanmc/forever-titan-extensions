@@ -99,7 +99,7 @@ buffs/roles need verified evidence before expanding the catalogue.
 
 For a current druid, an actual Titan **left-click**, outside combat, first
 casts tracked missing/expiring Mark/Gift on **yourself**. Other actual broker
-left-clicks request the next eligible missing goal:
+left-clicks request the next eligible missing or expiring goal:
 **RAID** when in a raid, **PARTY** otherwise. No requests out of group, from
 login, aura/roster/talent events, tooltip/settings, timers or retries.
 Unreadable/incomplete group composition blocks requests.
@@ -109,9 +109,14 @@ unrecognized class data produces **Player class unknown**, no goals/count and
 no requests, even if every raid member's class is readable. Reload does not
 reuse a previously detected identity.
 
-Three seconds between chat attempts; thirty seconds before repeating a
-successfully submitted buff request. Subsequent clicks rotate past pending
-goals. The count does not pretend pending buffs are active. Changed auras,
+There is no delay between different buffs: each hardware click can immediately
+request a different eligible buff. The same buff family cannot be requested
+again until five seconds after its own successfully submitted request
+(exactly five seconds is allowed), regardless of rank, alias or message edits.
+Ten rapid clicks with only two eligible buffs send two requests, then nothing
+until their individual cooldowns expire and you click again. Clicks rotate past
+cooling goals; they never queue or schedule a later request. Self-casts do not
+start chat cooldowns. The count does not pretend pending buffs are active. Changed auras,
 classes, roles and membership are rechecked on every click. Pending state
 is session-only; it is not an aura or delivery acknowledgment.
 Chat API errors report restriction/unavailability and do not retry
@@ -258,9 +263,12 @@ After independent integrated review and authorized installation:
 2. Apply single/group equivalents and confirm active/expired/unknown status.
 3. Switch Primary/Secondary profiles; verify hybrid warning and one blessing.
 4. Configure distinct exact messages; verify own-name substitution and chat
-   routing. Click once, rapidly repeat, then rotate after three seconds.
+   routing. Click rapidly: different eligible buffs send immediately; two
+   eligible buffs produce exactly two messages across ten rapid clicks.
 5. Verify no chat without clicks, no out-of-group requests, no automatic
-   retries under restrictions, and no duplicate buff within thirty seconds.
+   retries under restrictions, and no duplicate buff before its own five-second
+   cooldown expires. Exactly five seconds allows another hardware-click request;
+   cooldown expiry alone sends nothing.
 6. Verify unchanged Raid Consumables, Best Food/Water/Bandage, spec swapping,
    user macros and bindings; check native errors/taint logs.
 7. On a druid, verify Mark/Gift appears as Yourself in Available when tracked

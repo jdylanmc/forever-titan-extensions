@@ -1,8 +1,8 @@
 local _, ns = ...
 local events = CreateFrame("Frame")
-local config, lastAttempt, nextIndex = nil, nil, 1
+local config, nextIndex = nil, 1
 local pending, listeners = {}, {}
-local GLOBAL_SECONDS, BUFF_SECONDS = 3, 30
+local BUFF_SECONDS = 5
 local profiles = { AUTO = true, TANK = true, MELEE = true, CASTER = true, HEALER = true }
 local knownClasses = { DRUID = true, HUNTER = true, MAGE = true, PALADIN = true, PRIEST = true,
 	ROGUE = true, SHAMAN = true, WARLOCK = true, WARRIOR = true }
@@ -230,16 +230,18 @@ local function requestAction(state, expiring)
 	if not state.channel then return false, "Not in a party or raid; no request sent." end
 	local now = call(GetTime)
 	if not number(now) then return false, "Clock unavailable; no request sent." end
-	if lastAttempt and now - lastAttempt < GLOBAL_SECONDS then return false, "Request cooldown (3 seconds)." end
 	local ordered = ns.RaidBuffOrderedGoals(state.playerClass, state.profile)
 	local count = #ordered
+	local cooling = false
 	for offset = 0, count - 1 do
 		local index = (nextIndex + offset - 1) % count + 1
 		local goal = ordered[index]
 		for _, row in ipairs(state.goals) do
-			if row.goal == goal and row.eligible
+			local eligible = row.goal == goal and row.eligible
 				and (row.status == "missing" or expiring and expiring[goal.key])
-				and (not pending[goal.key] or now - pending[goal.key] >= BUFF_SECONDS) then
+			if eligible and pending[goal.key] and now - pending[goal.key] < BUFF_SECONDS then
+				cooling = true
+			elseif eligible then
 				local name = call(UnitName, "player")
 				if not text(name) or name:find("[%c|{}]") then return false, "Player name unavailable; no request sent." end
 				local template = ns.RaidBuffMessage(goal.key)
@@ -256,25 +258,23 @@ local function requestAction(state, expiring)
 			end
 		end
 	end
-	if state.missing > 0 then return false, "Missing buffs already requested; pending cooldown (30 seconds)." end
+	if cooling then return false, "Eligible buffs already requested; same-buff cooldown (5 seconds)." end
 	if state.unknown > 0 then return false, "Aura status unknown; unknown buffs are never requested." end
 	return false, "No eligible missing buffs; absent provider classes are not requested."
 end
 
 function ns.RequestNextRaidBuff(expected)
-	local model = expected and ns.RaidBuffAvailabilitySnapshot()
-	local state = model and model.state or ns.RaidBuffSnapshot()
-	local action, problem = requestAction(state, model and state.playerClass == "DRUID" and expiringGoals(model))
+	local model = ns.RaidBuffAvailabilitySnapshot()
+	local action, problem = requestAction(model.state, expiringGoals(model))
 	if not action then return false, problem end
 	if expected and not ns.SameRaidBuffAction(expected, action) then
 		return false, "Selection changed; no request sent."
 	end
-	lastAttempt = action.now
 	local ok = pcall(C_ChatInfo.SendChatMessage, action.message, action.channel)
 	if not ok then return false, "Chat unavailable or restricted; no automatic retry." end
 	pending[action.key], nextIndex = action.now, action.index % action.count + 1
 	ns.RefreshRaidBuffs()
-	return true, "Requested " .. action.name .. " in " .. action.channel .. "; pending for 30 seconds."
+	return true, "Requested " .. action.name .. " in " .. action.channel .. "; same-buff cooldown 5 seconds."
 end
 
 function ns.RaidBuffAvailabilitySnapshot()
@@ -379,7 +379,7 @@ function ns.RaidBuffClickAction()
 			end
 		end
 	end
-	local action, problem = requestAction(state, state.playerClass == "DRUID" and expiringGoals(model))
+	local action, problem = requestAction(state, expiringGoals(model))
 	return action or nil, problem
 end
 

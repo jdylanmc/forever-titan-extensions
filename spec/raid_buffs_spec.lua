@@ -301,12 +301,12 @@ describe("Doctor's Raid Buffs", function()
 			assert.matches("Power Word: Fortitude", world.chat[1].message)
 			ns.RefreshRaidBuffs()
 			world:secureClick()
-			assert.equals(1, #world.chat)
+			assert.equals(2, #world.chat); assert.matches("Divine Spirit", world.chat[2].message)
 			world.auras[21850].expirationTime = world.now + 3600
 			world.now = world.now + 3
 			ns.RefreshRaidBuffs()
 			world:secureClick()
-			assert.equals(2, #world.chat); assert.matches("Divine Spirit", world.chat[2].message)
+			assert.equals(2, #world.chat)
 		end)
 
 		it("casts Mark without the highest Gift reagent and lets tracking off proceed to raid requests", function()
@@ -944,7 +944,6 @@ describe("Doctor's Raid Buffs", function()
 		assert.is_true(ns.SetRaidBuffMessage("intellect", "Please: {buff} -> {player}"))
 		assert.is_true(ns.RequestNextRaidBuff())
 		assert.same({ message = "100% Power Word: Fortitude for Doctor%One! {other}", channel = "PARTY" }, world.chat[1])
-		world.now = 3
 		assert.is_true(ns.RequestNextRaidBuff())
 		assert.equals("Please: Arcane Intellect -> Doctor%One", world.chat[2].message)
 	end)
@@ -964,22 +963,111 @@ describe("Doctor's Raid Buffs", function()
 		assert.matches("Arcane Intellect", world.chat[2].message)
 	end)
 
-	it("rotates pending buffs, suppresses rapid repeats and permits a fresh request after expiry", function()
+	it("sends two buffs on ten rapid hardware clicks, without queues, and allows exactly five seconds", function()
+		local world, ns = setup(nil, true)
+		world.units = { player = "ROGUE", party1 = "PRIEST", party2 = "DRUID" }; world.members = 2
+		ns.SetRaidBuffProfile(1, "TANK")
+		local object = world.objects.DoctorsRaidBuffs
+		for _ = 1, 10 do object.OnClick(nil, "LeftButton") end
+		assert.equals(2, #world.chat)
+		assert.matches("Power Word: Fortitude", world.chat[1].message)
+		assert.matches("Mark of the Wild", world.chat[2].message)
+		world.now = 4.999
+		local sent, message = ns.RequestNextRaidBuff()
+		assert.is_false(sent); assert.matches("same%-buff cooldown %(5 seconds%)", message)
+		assert.equals(2, ns.RaidBuffSnapshot().missing)
+		assert.matches("Missing", world:tooltip())
+		world.now = 5
+		world:event("GROUP_ROSTER_UPDATE"); world:event("UNIT_AURA", "player"); world:tick()
+		assert.equals(2, #world.chat)
+		object.OnClick(nil, "LeftButton")
+		assert.matches("Power Word: Fortitude", world.chat[3].message)
+		object.OnClick(nil, "LeftButton")
+		assert.matches("Mark of the Wild", world.chat[4].message)
+		assert.is_false(ns.RequestNextRaidBuff())
+	end)
+
+	it("announces five different eligible buffs immediately on separate hardware clicks", function()
+		local world, ns = setup(nil, true)
+		for index, key in ipairs({ "fortitude", "mark", "intellect", "spirit", "wisdom" }) do
+			assert.is_true(ns.SetRaidBuffMessage(key, key))
+			world.objects.DoctorsRaidBuffs.OnClick(nil, "LeftButton")
+			assert.equals(key, world.chat[index].message)
+		end
+		assert.equals(0, world.now)
+		assert.is_false(ns.RequestNextRaidBuff())
+		assert.equals(5, #world.chat)
+	end)
+
+	it("skips cooling candidates and expires each buff independently across role and message edits", function()
 		local world, ns = setup()
 		world.units = { player = "ROGUE", party1 = "PRIEST", party2 = "DRUID" }; world.members = 2
 		ns.SetRaidBuffProfile(1, "TANK")
 		assert.is_true(ns.RequestNextRaidBuff())
-		assert.is_false(ns.RequestNextRaidBuff())
-		world.now = 3; assert.is_true(ns.RequestNextRaidBuff())
-		assert.matches("Mark of the Wild", world.chat[2].message)
-		world.now = 6
-		local sent, message = ns.RequestNextRaidBuff()
-		assert.is_false(sent); assert.matches("pending cooldown", message)
-		assert.equals(2, ns.RaidBuffSnapshot().missing)
-		assert.matches("Missing", world:tooltip())
-		world.now = 30
+		world.now = 2
 		assert.is_true(ns.RequestNextRaidBuff())
-		assert.matches("Power Word: Fortitude", world.chat[3].message)
+		ns.SetRaidBuffMessage("fortitude", "New Fortitude message")
+		world.now = 4.999
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.now = 5
+		assert.is_true(ns.RequestNextRaidBuff())
+		assert.equals("New Fortitude message", world.chat[3].message)
+		ns.SetRaidBuffProfile(1, "CASTER")
+		assert.is_true(ns.RequestNextRaidBuff())
+		assert.matches("Divine Spirit", world.chat[4].message)
+		ns.SetRaidBuffProfile(1, "TANK")
+		world.now = 6.999
+		assert.is_false(ns.RequestNextRaidBuff())
+		world.now = 7
+		assert.is_true(ns.RequestNextRaidBuff())
+		assert.matches("Mark of the Wild", world.chat[5].message)
+		world.now = 10
+		assert.is_true(ns.RequestNextRaidBuff())
+		assert.equals("New Fortitude message", world.chat[6].message)
+	end)
+
+	it("protects expiring requests with the same cooldown while skipping fresh and unavailable buffs", function()
+		local world, ns = setup()
+		for _, row in ipairs(ns.RaidBuffSnapshot().goals) do world:aura(row.goal.spells[1]) end
+		world.auras[21564] = { spellId = 21564, duration = 3600, expirationTime = 599 }
+		world.auras[1243] = nil
+		assert.is_true(ns.RequestNextRaidBuff())
+		world.auras[21564] = nil
+		world.auras[10938] = { spellId = 10938, duration = 3600, expirationTime = 599 }
+		local sent, message = ns.RequestNextRaidBuff()
+		assert.is_false(sent); assert.matches("same%-buff cooldown", message)
+		world.now = 5
+		assert.is_true(ns.RequestNextRaidBuff())
+		ns.SetRaidBuffGoalEnabled("fortitude", false)
+		world.now = 10
+		assert.is_false(ns.RequestNextRaidBuff())
+		assert.equals(2, #world.chat)
+	end)
+
+	it("rearms druid requests for rapid clicks and self casts impose no announcement delay", function()
+		local world, ns = setup(nil, true)
+		world.units.player = "DRUID"
+		world.known[9885] = true
+		world:attachRaidTitan()
+		world:secureClick()
+		assert.equals(1, world.casts)
+		assert.equals(0, #world.chat)
+		world:aura(9885)
+		ns.RefreshRaidBuffs()
+		for _ = 1, 10 do world:secureClick() end
+		assert.equals(4, #world.chat)
+		assert.equals(1, world.casts)
+		assert.equals(0, world.now)
+		world.now = 5
+		world:tick()
+		assert.equals(4, #world.chat)
+		world:secureClick()
+		assert.equals(5, #world.chat)
+		world.auras[9885] = nil
+		ns.RefreshRaidBuffs()
+		world:secureClick()
+		assert.equals(2, world.casts)
+		assert.equals(5, #world.chat)
 	end)
 
 	it("never sends out of group, while disabled, without eligible providers or on unknown group data", function()
@@ -1052,12 +1140,11 @@ describe("Doctor's Raid Buffs", function()
 		local sent, message = ns.RequestNextRaidBuff()
 		assert.is_false(sent); assert.matches("restricted", message)
 		world.chatRestricted = false
-		assert.is_false(ns.RequestNextRaidBuff())
-		world.now = 4
 		world:event("GROUP_ROSTER_UPDATE"); world:event("UNIT_AURA", "player"); world:tick()
 		assert.equals(0, #world.chat)
 		assert.is_true(ns.RequestNextRaidBuff())
 		assert.equals(1, #world.chat)
+		assert.matches("Power Word: Fortitude", world.chat[1].message)
 	end)
 
 	it("persists per-character messages and profiles but not pending requests", function()

@@ -366,7 +366,7 @@ function ns.CreateSettings(parent, prefix, section)
 			ns.SetRaidBuffEnabled, "Per character; off by default. One request per Titan click, never automatic."
 				.. "\nDisabled and own-class buffs do not count; unknown auras are not absent."
 				.. "\nCurrent group classes indicate possible providers, not verified spell knowledge."
-				.. "\nRequests use raid/party chat; 3-second global and 30-second per-buff cooldowns.")
+				.. "\nRequests use raid/party chat; 5 seconds before requesting the same buff again, no delay between different buffs.")
 		local options = { { "AUTO", "AUTO" }, { "TANK", "TANK" }, { "MELEE", "MELEE" },
 			{ "CASTER", "CASTER" }, { "HEALER", "HEALER" } }
 		for index = 1, 2 do

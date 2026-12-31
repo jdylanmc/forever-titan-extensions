@@ -35,8 +35,9 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   combat: highest known Gift with its carried reagent, otherwise highest known
   Mark. Fresh self buffs skip to the next missing/expiring teammate request; unknown
   self data fails closed. A cast click never sends chat.
-  Other clicks request the next missing buff in raid/party chat, with exact
-  per-buff messages, pending rotation and cooldowns. Unknown auras/roles are
+  Other clicks request the next missing or expiring buff in raid/party chat, with exact
+  per-buff messages and rotation past cooling buffs. Different buffs send immediately;
+  the same buff family has a five-second cooldown, with no queued requests. Unknown auras/roles are
   explicit; no automatic requests. [Roles, sources and acceptance](docs/raid-buffs.md).
 
 Install the `DoctorsTitanExtensions` folder in `Interface\AddOns`, then reload.

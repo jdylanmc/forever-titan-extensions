@@ -94,7 +94,9 @@ local function create()
 		clicked = nil
 		if not outsideCombat() then return end
 		local action, problem = ns.RaidBuffClickAction()
-		if mouse == "LeftButton" and sameBounds(bounds, geometry()) and ns.SameRaidBuffAction(armed, action) then
+		local ready = ns.SameRaidBuffAction(armed, action)
+			or not armed and action and action.kind == "request"
+		if mouse == "LeftButton" and sameBounds(bounds, geometry()) and ready then
 			clicked = action
 			setAction(action)
 		else
@@ -115,7 +117,7 @@ local function create()
 		clicked = nil
 		if not outsideCombat() then return end
 		clear()
-		armed = nil
+		armed = ns.RaidBuffClickAction()
 	end)
 	overlay:SetScript("OnEnter", showTooltip)
 	overlay:SetScript("OnLeave", hideTooltip)
