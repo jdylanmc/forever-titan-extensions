@@ -2,4 +2,4 @@
 "forever-titan-extensions": patch
 ---
 
-Split Raid Consumables hover inventory into Raid and Everything else. Elixir of Greater Intellect appears below raid stock because its full bonus does not stack with Arcane Intellect; unknown or partially overlapping effects stay in Raid pending verification. Preserve selections, icons, three-column counts, stock colors, runes and class reagents.
+Split Raid Consumables hover inventory into Raid and Everything else. Show a focused high-end elixir inventory baseline across classes, including unchecked Mongoose and Grizzly for Restoration. Retain selected weaker elixirs and class-buff-redundant Greater Intellect below raid stock. Partial-overlap high-end effects stay in Raid pending compatibility evidence. Preserve selections, icons, three-column counts, stock colors, runes and class reagents; visibility never enables consumption.

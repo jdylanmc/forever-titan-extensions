@@ -87,6 +87,23 @@ ns.RAID_CONSUMABLES[9179].classBuffOverlap = {
 }
 ns.RAID_CONSUMABLES[9179].note = "Inventory only: does not stack with Arcane Intellect."
 
+-- Display baseline across classes, not a spec optimum or an automatic selection.
+ns.RAID_ENDGAME_ELIXIRS = {}
+for _, id in ipairs({
+	250329, 250335, 13445, 250351, 13452, 250328, 12820, 13454,
+	250337, 250338, 250333, 250341, 250336, 9264, 250343, 17708, 6373, 21546, 9088,
+}) do
+	ns.RAID_ENDGAME_ELIXIRS[id] = true
+	ns.RAID_CONSUMABLES[id].endgame = true
+end
+-- Verified weaker legacy selections remain inventory-only, never recommended.
+for _, row in ipairs({
+	{ 9187, "Elixir of Greater Agility" }, { 9206, "Elixir of Greater Strength" },
+}) do
+	add(row[1], row[2], "elixir")
+	ns.RAID_CONSUMABLES[row[1]].curated = false
+end
+
 for _, row in ipairs({
 	{ 250071, "Steaming Stag Steak", 1248422 }, { 250070, "Bear Bruscitti", 1248422 },
 	{ 20452, "Smoked Desert Dumplings", 1248422 }, { 13928, "Grilled Squid", 1249523 },
@@ -119,7 +136,10 @@ for _, row in ipairs({ { 20520, "Dark Rune" }, { 12662, "Demonic Rune" } }) do
 end
 for _, row in ipairs({
 	{ 12460, "Juju Might" }, { 12451, "Juju Power" }, { 12455, "Juju Ember" },
-}) do add(row[1], row[2], "elixir") end
+}) do
+	add(row[1], row[2], "elixir")
+	ns.RAID_CONSUMABLES[row[1]].raidUtility = true
+end
 ns.RAID_CONSUMABLES[12460].safety = { "attackPower" }
 ns.RAID_CONSUMABLES[12451].safety = { "strength" }
 for _, row in ipairs({
@@ -140,6 +160,7 @@ add(18284, "Kreeg's Stout Beatdown", "alcohol")
 ns.RAID_CONSUMABLES[18284].curated = false
 add(246948, "Distilled Firewater", "elixir", 17038, { "attackPower" })
 ns.RAID_CONSUMABLES[246948].curated = false
+ns.RAID_CONSUMABLES[246948].raidUtility = true
 for _, id in ipairs({ 13510, 13511, 13512, 13513 }) do ns.RAID_CONSUMABLES[id].curated = true end
 
 -- Same use spells AND effects verified independently for the account-bound copies.

@@ -1,6 +1,6 @@
 local Wow = require("spec.support.wow")
 
-local function setup(saved, broker, beforeBroker)
+local function setup(saved, broker, beforeBroker, includeEndgame)
 	local world = Wow.new()
 	local env, ns = world.env, world.namespace
 	env._G = env
@@ -66,6 +66,9 @@ local function setup(saved, broker, beforeBroker)
 	end
 	world:load("FoodBuffCatalog.lua")
 	world:load("RaidConsumableCatalog.lua")
+	-- Isolate existing selected/profile-row scenarios; endgame tests use the real display baseline.
+	world.endgameElixirs = ns.RAID_ENDGAME_ELIXIRS
+	if not includeEndgame then ns.RAID_ENDGAME_ELIXIRS = {} end
 	world:load("RaidConsumablePresets.lua")
 	world:load("RaidReagentCatalog.lua")
 	world:load("NativeTooltipColumns.lua")
@@ -195,6 +198,85 @@ local function assertCounts(tip, index, bags, total)
 end
 
 describe("Raid Consumables hover sections", function()
+	it("shows the high-end elixir baseline for Restoration without selecting or consuming it", function()
+		local world, ns = setup({ raidConsumables = {
+			tracked = {}, cache = { bank = { [13452] = 8, [250351] = 7 } },
+		} }, nil, nil, true)
+		world.class = "DRUID"
+		specialization(world, "Restoration", "HEALER")
+		local before = world:refresh()
+		local model = ns.RaidConsumableReadiness(false)
+		local seen, mongoose, grizzly = {}
+		for _, row in ipairs(model.rows) do
+			assert.is_nil(seen[row.id]); seen[row.id] = true
+			if row.id == 13452 then mongoose = row end
+			if row.id == 250351 then grizzly = row end
+		end
+		for id in pairs(ns.RAID_ENDGAME_ELIXIRS) do assert.is_true(seen[id]) end
+		assert.equals("Raid", mongoose.section); assert.equals("Raid", grizzly.section)
+		assert.equals(0, mongoose.bags); assert.equals(8, mongoose.bank)
+		assert.equals(0, grizzly.bags); assert.equals(7, grizzly.bank)
+		assert.is_nil(seen[9187]); assert.is_nil(seen[9206]); assert.is_nil(seen[9179])
+		assert.is_nil(seen[13933]) -- Caster food is not added by the all-class elixir baseline.
+		assert.same(before, ns.RaidConsumableSnapshot())
+		assert.same({}, ns.InitializeRaidConsumables().tracked)
+		assert.equals(0, before.total); assert.is_nil(before.action)
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip, false)
+		for index, row in ipairs(model.rows) do
+			if row.id == 13452 then
+				assert.equals("|cffff00000|r", tip.raidReadinessRows[index].bags.text)
+				assert.equals("[8]", tip.raidReadinessRows[index].total.text)
+			elseif row.id == 250351 then
+				assert.equals("[7]", tip.raidReadinessRows[index].total.text)
+			end
+		end
+		world:add(13452, 3); world:add(13452, 8, 6); world:add(250351, 5, 6)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		model = ns.RaidConsumableReadiness()
+		for _, row in ipairs(model.rows) do
+			if row.id == 13452 then assert.equals(3, row.bags); assert.equals(8, row.bank)
+			elseif row.id == 250351 then assert.equals(0, row.bags); assert.equals(5, row.bank) end
+		end
+		assert.same({}, ns.InitializeRaidConsumables().tracked)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+	end)
+
+	it("retains explicitly selected weaker elixirs below raid stock but never recommends them", function()
+		local world, ns = setup({ raidConsumables = {
+			tracked = { [9187] = true, [9206] = true, [9179] = true },
+			discovered = { [9187] = true, [9206] = true },
+			cache = { bank = { [9187] = 4, [9206] = 6 } },
+		} }, nil, nil, true)
+		world.class = "DRUID"
+		specialization(world, "Restoration", "HEALER")
+		world:add(9187, 2)
+		local model = ns.RaidConsumableReadiness(true)
+		local bottom, seen = false, {}
+		for _, row in ipairs(model.rows) do
+			assert.is_nil(seen[row.id]); seen[row.id] = true
+			if row.section == "Everything else" then bottom = true
+			else assert.is_false(bottom) end
+			if row.id == 9187 then
+				assert.equals("Everything else", row.section)
+				assert.equals(2, row.bags); assert.equals(4, row.bank)
+			elseif row.id == 9206 or row.id == 9179 then
+				assert.equals("Everything else", row.section)
+			end
+		end
+		assert.is_true(seen[9187]); assert.is_true(seen[9206]); assert.is_true(seen[9179])
+		assert.is_true(seen[13452]); assert.is_true(seen[250351])
+		assert.same({ [9187] = true, [9206] = true, [9179] = true }, ns.InitializeRaidConsumables().tracked)
+		ns.SetRaidConsumableTracked(9187, false); ns.SetRaidConsumableTracked(9206, false)
+		for _, row in ipairs(ns.RaidConsumableReadiness(false).rows) do
+			assert.is_not.equals(9187, row.id); assert.is_not.equals(9206, row.id)
+		end
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do
+			assert.is_not.equals(9187, id); assert.is_not.equals(9206, id)
+		end
+		assert.equals(4, ns.RaidConsumableSnapshot().bank[9187])
+	end)
+
 	it("moves only known full class-buff overlap below all raid inventory without changing selections", function()
 		local world, ns = setup({ raidConsumables = { tracked = {
 			[9179] = true, [13511] = true, [13933] = true, [13444] = true,
@@ -207,18 +289,18 @@ describe("Raid Consumables hover sections", function()
 		local model = ns.RaidConsumableReadiness(false)
 		local seen = {}
 		assert.equals(13511, model.rows[1].id)
-		for index, row in ipairs(model.rows) do
+		for _, row in ipairs(model.rows) do
 			assert.is_nil(seen[row.id])
 			seen[row.id] = true
-			if row.id == 9179 then
-				assert.equals(#model.rows, index)
+			if row.id == 9179 or row.id == 250347 then
 				assert.equals("Everything else", row.section)
-				assert.equals(7, row.bags)
+				if row.id == 9179 then assert.equals(7, row.bags) end
 			else
 				assert.equals("Raid", row.section)
 			end
 		end
 		assert.equals(11, #model.rows)
+		assert.equals("Everything else", model.rows[#model.rows].section)
 		assert.is_true(seen[12662]); assert.is_nil(seen[20520])
 		assert.is_true(seen[17020]); assert.is_true(seen[999999])
 		assert.same(before, ns.RaidConsumableSnapshot())

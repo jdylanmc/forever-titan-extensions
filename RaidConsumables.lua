@@ -403,7 +403,10 @@ function ns.RaidConsumableVisibleIDs()
 	local ids = {}
 	for id, item in pairs(ns.RAID_CONSUMABLES) do
 		if config.tracked[id] or item.reagent and reagents[id]
-			or not item.reagent and (item.curated or config.discovered[id]) then ids[#ids + 1] = id end
+			or not item.reagent and (item.curated or config.discovered[id])
+				and (item.group ~= "elixir" or item.endgame or item.raidUtility or item.classBuffOverlap) then
+			ids[#ids + 1] = id
+		end
 	end
 	table.sort(ids)
 	return ids
@@ -492,6 +495,9 @@ function ns.RaidConsumableReadiness(immediate)
 			end
 		end
 	end
+	for id in pairs(ns.RAID_ENDGAME_ELIXIRS) do
+		if not tiers[id] then tiers[id] = "display" end
+	end
 	for id in pairs(state.tracked) do
 		local base = readinessID(id)
 		if not ns.RAID_CONSUMABLES[id].reagent and not tiers[base] then tiers[base] = "selected" end
@@ -540,9 +546,11 @@ function ns.RaidConsumableReadiness(immediate)
 	for _, row in ipairs(reagentRows) do rows[#rows + 1] = row end
 	local raid, other = {}, {}
 	for _, row in ipairs(rows) do
-		local overlap = ns.RAID_CONSUMABLES[row.id].classBuffOverlap
-		row.section = overlap and "Everything else" or "Raid"
-		local section = overlap and other or raid
+		local item = ns.RAID_CONSUMABLES[row.id]
+		local elsewhere = item.classBuffOverlap
+			or item.group == "elixir" and not item.endgame and not item.raidUtility
+		row.section = elsewhere and "Everything else" or "Raid"
+		local section = elsewhere and other or raid
 		section[#section + 1] = row
 	end
 	for _, row in ipairs(other) do raid[#raid + 1] = row end
