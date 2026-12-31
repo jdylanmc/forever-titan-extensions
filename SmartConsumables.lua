@@ -151,6 +151,10 @@ end
 function ns.SetSmartConsumableSetting(key, value)
 	if not config or not validSetting(key, value) then return false end
 	config[key] = value
+	if key == "bandageEnabled" or key == "bandageTarget" or key == "bandageIcon" then
+		-- An explicit Doctor's choice wins even if the legacy owner was absent at login.
+		DoctorsTitanExtensionsDB.bandageImported = true
+	end
 	ns.RefreshSmartConsumables()
 	return true
 end

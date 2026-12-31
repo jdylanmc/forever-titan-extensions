@@ -1,6 +1,95 @@
 local Packages = require("spec.support.packages")
 
 describe("standalone package and persistence", function()
+	it("keeps Doctor's bandage edits when an absent legacy owner returns on the next login", function()
+		local world = Packages.new({ legacyImported = true, smartConsumables = {
+			bandageEnabled = true, bandageTarget = "SELF", bandageIcon = "AUTO",
+		} })
+		world.account[3].body = world.account[3].body .. "\n/say user"
+		world:loadPackage(".", "DoctorsTitanExtensions"); world:login()
+		local saved = world.env.DoctorsTitanExtensionsDB
+		assert.is_nil(saved.bandageImported)
+		assert.matches("/use %[@player,nocombat%] item:1251", world.account[3].body)
+		world.named.DoctorsTitanExtensionsbandageEnabled:Click()
+		for _, option in ipairs(world.named.DoctorsTitanExtensionsbandageTarget.menu) do
+			if option.label == "Living friendly target, otherwise self" then option.action() end
+		end
+		assert.is_false(saved.smartConsumables.bandageEnabled)
+		assert.equals("TARGET", saved.smartConsumables.bandageTarget)
+		assert.is_nil(world.account[3].body:find("/use", 1, true))
+		local original = world.account[3].body
+		local reload = Packages.new(saved)
+		for index, macro in ipairs(world.account) do
+			reload.account[index] = { name = macro.name, body = macro.body }
+		end
+		local legacy = { bandageEnabled = true, bandageTarget = "SELF", bandageIcon = "AUTO" }
+		reload.env.ForeverMacroManagerDB = { smartConsumables = legacy }
+		reload:loadPackage(".", "DoctorsTitanExtensions"); reload:login()
+		assert.is_false(saved.smartConsumables.bandageEnabled)
+		assert.equals("TARGET", saved.smartConsumables.bandageTarget)
+		assert.equals(original, reload.account[3].body)
+		assert.is_nil(reload.writes[3])
+		assert.matches("/say user", reload.account[3].body)
+		assert.is_true(legacy.bandageEnabled); assert.equals("SELF", legacy.bandageTarget)
+	end)
+	for _, choice in ipairs({
+		{ key = "bandageTarget", label = "Living friendly target, otherwise self", value = "TARGET",
+			action = "/use %[@target,help,nodead,nocombat%]%[@player,nocombat%] item:1251" },
+		{ key = "bandageIcon", label = "Custom: native macro picker choice", value = "MACRO",
+			action = "/use %[@player,nocombat%] item:1251" },
+		{ key = "bandageTarget", label = "Always self", value = "SELF",
+			action = "/use %[@player,nocombat%] item:1251" },
+	}) do
+		it("keeps a lone Doctor's " .. choice.key .. "=" .. choice.value .. " choice when the legacy owner returns", function()
+			local world = Packages.new({ legacyImported = true })
+			world:loadPackage(".", "DoctorsTitanExtensions"); world:login()
+			local saved = world.env.DoctorsTitanExtensionsDB
+			assert.is_nil(saved.bandageImported)
+			for _, option in ipairs(world.named["DoctorsTitanExtensions" .. choice.key].menu) do
+				if option.label == choice.label then option.action() end
+			end
+			assert.equals(choice.value, saved.smartConsumables[choice.key])
+			assert.matches(choice.action, world.account[3].body)
+			local original = world.account[3].body
+			local reload = Packages.new(saved)
+			for index, macro in ipairs(world.account) do
+				reload.account[index] = { name = macro.name, body = macro.body }
+			end
+			reload.env.ForeverMacroManagerDB = { smartConsumables = {
+				bandageEnabled = false, bandageTarget = "SELF", bandageIcon = "AUTO",
+			} }
+			reload:loadPackage(".", "DoctorsTitanExtensions"); reload:login()
+			assert.is_true(saved.smartConsumables.bandageEnabled)
+			assert.equals(choice.value, saved.smartConsumables[choice.key])
+			assert.equals(original, reload.account[3].body)
+			assert.is_nil(reload.writes[3])
+			assert.matches(choice.action, reload.account[3].body)
+		end)
+	end
+	it("still imports a returning legacy owner when bandage choices were untouched", function()
+		local world = Packages.new({ legacyImported = true, smartConsumables = { bandageEnabled = false } })
+		local ns = world:loadPackage(".", "DoctorsTitanExtensions")
+		world:login()
+		local saved = world.env.DoctorsTitanExtensionsDB
+		assert.is_false(ns.SetSmartConsumableSetting("bandageTarget", "HOSTILE"))
+		assert.is_false(ns.SetSmartConsumableSetting("bandageEnabled", 0))
+		assert.is_true(ns.SetSmartConsumableSetting("foodPriority", "RESTORATION"))
+		assert.is_nil(saved.bandageImported)
+		local reload = Packages.new(saved)
+		for index, macro in ipairs(world.account) do
+			reload.account[index] = { name = macro.name, body = macro.body }
+		end
+		reload.env.ForeverMacroManagerDB = { smartConsumables = {
+			bandageEnabled = true, bandageTarget = "TARGET", bandageIcon = "MACRO",
+		} }
+		reload:loadPackage(".", "DoctorsTitanExtensions"); reload:login()
+		assert.is_true(saved.bandageImported)
+		assert.is_true(saved.smartConsumables.bandageEnabled)
+		assert.equals("TARGET", saved.smartConsumables.bandageTarget)
+		assert.equals("MACRO", saved.smartConsumables.bandageIcon)
+		assert.matches("/use %[@target,help,nodead,nocombat%]%[@player,nocombat%] item:1251",
+			reload.account[3].body)
+	end)
 	it("keeps intentional bandage settings on fresh import and after ownership", function()
 		for _, owned in ipairs({ false, true }) do
 			local saved = { bandageImported = owned or nil, legacyImported = owned or nil,

@@ -9,6 +9,10 @@ When upgrading the inert bandage snapshot imported by v0.1.0, the first
 bandage-owner login takes the current Macro Manager enable, target, icon and
 remembered-item settings. Subsequent logins keep Doctor's choices; fresh imports
 fill only missing settings. Edited or conflicting macro ownership remains untouched.
+Saving a Doctor's bandage enable, target or icon choice completes that handoff
+even if Macro Manager is disabled or its data is absent. Reenabling Macro Manager
+cannot overwrite those choices. Without a bandage edit, the legacy import remains
+available when its data returns.
 Food, Water and Bandage secure targets also reject visible overlapping Raid
 Buffs or Raid Consumables entries, even when those plugins are off. Separate
 the entries to restore consumption; the click itself rechecks scaled bounds.
