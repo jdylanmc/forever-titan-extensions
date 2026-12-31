@@ -151,8 +151,8 @@ user. Natural flasks are always situational / unchecked: +30 Stamina everywhere,
 extra bonus only in Mount Hyjal, Hyjal Summit and Barrow Deeps, not Onyxia.
 Natural Swiftness uses spell **1293743**, whose tooltip name is misleading.
 
-Intellect / Spirit elixirs (including Cunning, Owl and Sages) are inventory-only
-until overlap with class buffs is independently verified. Unknown Juju auras,
+Intellect / Spirit elixirs (including Cunning, Owl and Sages) remain inventory-only.
+The hover classification below does not add aura goals or automatic use. Unknown Juju auras,
 Chili's questionable player aura and Smoothie's unknown Well Fed aura never
 produce false missing goals or automatic consumption. Blasted Lands items and
 weapon oils/stones remain inventory-only pending stacking/enchant verification.
@@ -185,7 +185,8 @@ can use an explicitly saved same-class profile;
 otherwise only retained selections appear. Destruction shows school options
 unless an explicit matching school profile was saved.
 
-Hover shows only its title and **one line** per consumable, with three columns:
+Hover shows its title, **Raid** / **Everything else** section headings and
+**one line** per consumable, with three columns:
 **[item icon] Item name**, **X**, and **[Y]**, where `X` is carried inventory (bags)
 and `Y` is the character total (bags plus bank). Bank is not shown separately.
 Three independently anchored columns align item names on the left, bag counts
@@ -197,7 +198,36 @@ on narrow screens, the name column is bounded and native single-line truncation
 keeps the full item name in the readiness model.
 Each name has an inline native item icon, using the native icon lookup or cached
 item artwork; unavailable artwork uses the existing question-mark icon.
-No table headers, item tags, profile summary or footer appear. Priority is
+No count-column headers, item tags, profile summary or footer appear.
+Empty sections have no heading. **Everything else** contains only records with
+verified full-bonus class-buff overlap (`classBuffOverlap`); all other existing
+recommendations and selections stay in **Raid**, including runes and class
+reagents. This is a read-only display classification: it never checks, unchecks,
+deletes or consumes an item, and never changes with group composition.
+
+**Elixir of Greater Intellect (9179)** is the confirmed baseline, always in
+**Everything else**, even without a mage. Its
+[Forever item tooltip](https://nether.wowhead.com/forever/tooltip/item/9179)
+gives only +25 Intellect for one hour; the
+[Arcane Intellect tooltip (10157)](https://nether.wowhead.com/forever/tooltip/spell/10157)
+gives +31 Intellect for one hour. These primary records verify the full bonuses;
+the user explicitly confirms their non-stacking relationship. Tooltips alone
+do not establish a general stacking rule.
+
+No other catalog record currently has confirmed full-bonus non-stacking
+evidence. **Elixir of Greater Spirit (250347)** gives
+[only +18 Spirit](https://nether.wowhead.com/forever/tooltip/item/250347), and
+[Divine Spirit (27841)](https://nether.wowhead.com/forever/tooltip/spell/27841)
+gives +40 Spirit, but matching stats alone do not verify non-stacking.
+**Elixir of Sages (250338)** gives
+[+25 Spirit and +2% critical hit chance](https://nether.wowhead.com/forever/tooltip/item/250338);
+its extra bonus may remain useful. Sages, Owl, Cunning and other unknown or
+partial overlaps therefore stay in **Raid**, not falsely labeled fully redundant.
+Their existing inventory-only goal/action policy is unchanged. Further moves
+require full-effect compatibility evidence or an explicit human decision about
+partial overlaps; the `safety` stat tags are not that evidence.
+
+Within each section, priority is
 flasks, elixirs, food, alcohol, potions, runes, utility, then weapon oils/stones.
 Within a category, the preset's core/optional/situational order wins, followed
 by stable item name and ID. This is a role baseline, not a claim that expensive

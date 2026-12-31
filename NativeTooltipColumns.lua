@@ -34,6 +34,8 @@ function ns.NativeTooltipColumns(tip, key, title, entries, limitProviders)
 	for _, entry in ipairs(entries) do
 		if type(entry) == "string" then
 			tip:AddLine(entry, 1, 0.82, 0)
+		elseif entry.kind == "header" then
+			tip:AddLine(entry.name, 1, 0.82, 0)
 		else
 			count = count + 1
 			local row = tip[rowsKey][count]

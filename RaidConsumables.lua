@@ -538,8 +538,16 @@ function ns.RaidConsumableReadiness(immediate)
 		return a.id < b.id
 	end)
 	for _, row in ipairs(reagentRows) do rows[#rows + 1] = row end
+	local raid, other = {}, {}
+	for _, row in ipairs(rows) do
+		local overlap = ns.RAID_CONSUMABLES[row.id].classBuffOverlap
+		row.section = overlap and "Everything else" or "Raid"
+		local section = overlap and other or raid
+		section[#section + 1] = row
+	end
+	for _, row in ipairs(other) do raid[#raid + 1] = row end
 	return { state = state, profile = profile or "Class / spec unread — choose a profile in settings",
-		rows = rows, reagentStatus = reagentStatus }
+		rows = raid, reagentStatus = reagentStatus }
 end
 
 local function tooltipItemData(id)
@@ -576,8 +584,13 @@ function ns.AddRaidConsumableTooltip(tip, immediate)
 	local function count(value)
 		return value == nil and "?" or tostring(value)
 	end
-	local entries = {}
+	local entries, section = {}, nil
 	for _, row in ipairs(model.rows) do
+		local nextSection = row.section or "Raid"
+		if section ~= nextSection then
+			section = nextSection
+			entries[#entries + 1] = { kind = "header", name = section }
+		end
 		local icon, stack = tooltipItemData(row.id)
 		if row.id == 12662 then
 			for copy in pairs(ns.RAID_CONSUMABLES) do

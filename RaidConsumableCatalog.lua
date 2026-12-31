@@ -78,6 +78,14 @@ for _, id in ipairs({ 250328, 250337, 250338, 9179, 250347 }) do
 	ns.RAID_CONSUMABLES[id].goal = nil
 	ns.RAID_CONSUMABLES[id].note = "Inventory only: Intellect / Spirit overlap with class buffs not verified."
 end
+-- Full-bonus overlap only; safety stat tags do not establish class-buff compatibility.
+ns.RAID_CONSUMABLES[9179].classBuffOverlap = {
+	buff = "Arcane Intellect",
+	reason = "Entire bonus is Intellect; non-stacking with Arcane Intellect confirmed by the user.",
+	itemSource = "https://nether.wowhead.com/forever/tooltip/item/9179",
+	buffSource = "https://nether.wowhead.com/forever/tooltip/spell/10157",
+}
+ns.RAID_CONSUMABLES[9179].note = "Inventory only: does not stack with Arcane Intellect."
 
 for _, row in ipairs({
 	{ 250071, "Steaming Stag Steak", 1248422 }, { 250070, "Bear Bruscitti", 1248422 },
