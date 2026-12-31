@@ -97,6 +97,10 @@ local function setup(saved, broker, preserve, initialize)
 				return not world.combat and visible(self)
 			end
 		end
+		env.SecureCmdOptionParse = function(expression)
+			assert.equals("[combat] combat; safe", expression)
+			return world.combat and "combat" or "safe"
+		end
 		env.GameTooltip = nativeTooltip(world)
 		function world:attachRaidTitan(initial)
 			local titan = env.CreateFrame("Button", "TitanPanelDoctorsRaidBuffsButton", env.UIParent)
@@ -1080,6 +1084,87 @@ describe("Doctor's Raid Buffs", function()
 		assert.equals(1, world.casts)
 		assert.equals(9885, world.castSpell)
 		assert.equals(4, #world.chat)
+	end)
+
+	local function unreadableCombat(world, mode)
+		if mode == "nil" then world.env.InCombatLockdown = function() return nil end
+		elseif mode == "error" then world.env.InCombatLockdown = function() error("unreadable") end
+		elseif mode == "missing" then world.env.InCombatLockdown = nil
+		else
+			local secret = {}
+			world.secrets[secret] = true
+			world.env.InCombatLockdown = function() return secret end
+		end
+	end
+
+	local function prearmedDruid()
+		local world, ns = setup(nil, true, false, function(current)
+			current.units = { player = "DRUID", party1 = "PRIEST" }
+			current.members, current.known[9885] = 1, true
+		end)
+		local overlay = world:attachRaidTitan()
+		assert.equals("spell", overlay.attributes.type1)
+		assert.equals(9885, overlay.attributes.spell1)
+		return world, ns, overlay
+	end
+
+	it("clears visible prearmed spells on unreadable lockdown outside actual combat before projecting chat", function()
+		for _, mode in ipairs({ "nil", "error", "missing", "secret" }) do
+			local world, ns, overlay = prearmedDruid()
+			unreadableCombat(world, mode)
+			ns.RefreshRaidBuffs()
+			assert.is_true(overlay:IsVisible())
+			assert.is_nil(overlay.attributes.type1)
+			assert.is_nil(overlay.attributes.spell1)
+			assert.equals("request", ns.RaidBuffClickAction().kind)
+			world:raidClick()
+			assert.is_nil(world.casts)
+			assert.equals(1, #world.chat)
+			assert.matches("Power Word: Fortitude", world.chat[1].message)
+			world:raidClick()
+			assert.is_nil(world.casts)
+			assert.equals(2, #world.chat)
+			assert.matches("Divine Spirit", world.chat[2].message)
+			world:raidClick()
+			assert.equals(2, #world.chat)
+		end
+	end)
+
+	it("disarms an immediate unreadable-lockdown click before native casting and requires a fresh selection click", function()
+		for _, mode in ipairs({ "nil", "error", "missing", "secret" }) do
+			local world, ns, overlay = prearmedDruid()
+			unreadableCombat(world, mode)
+			assert.equals("request", ns.RaidBuffClickAction().kind)
+			world:raidClick()
+			assert.is_nil(world.casts)
+			assert.equals(0, #world.chat)
+			assert.is_nil(overlay.attributes.type1)
+			assert.is_nil(overlay.attributes.spell1)
+			assert.matches("Selection changed", world.messages[#world.messages])
+			world:raidClick()
+			assert.is_nil(world.casts)
+			assert.equals(1, #world.chat)
+			assert.matches("Power Word: Fortitude", world.chat[1].message)
+		end
+	end)
+
+	it("routes unreadable-lockdown actual combat clicks through Titan without modifying hidden prearmed spells", function()
+		for _, mode in ipairs({ "nil", "error", "missing", "secret" }) do
+			local world, ns, overlay = prearmedDruid()
+			local attributes = {}
+			for key, value in pairs(overlay.attributes) do attributes[key] = value end
+			world.combat = true
+			unreadableCombat(world, mode)
+			world:event("PLAYER_REGEN_DISABLED"); world:tick(1)
+			assert.is_false(overlay:IsVisible())
+			assert.is_true(world.titan:IsVisible())
+			assert.equals("request", ns.RaidBuffClickAction().kind)
+			world:raidClick()
+			assert.is_nil(world.casts)
+			assert.equals(1, #world.chat)
+			assert.matches("Power Word: Fortitude", world.chat[1].message)
+			assert.same(attributes, overlay.attributes)
+		end
 	end)
 
 	it("keeps combat native chat clicks inert for disabled, unknown, fresh and own-class-only requests", function()

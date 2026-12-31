@@ -6,7 +6,13 @@ local root, overlay, bounds, armed, clicked
 
 local function outsideCombat()
 	local ok, combat = pcall(InCombatLockdown)
-	return ok and not (issecretvalue and issecretvalue(combat)) and combat == false
+	if ok and not (issecretvalue and issecretvalue(combat)) and type(combat) == "boolean" then
+		return combat == false
+	end
+	-- The native visibility driver uses this independent parser too. A verified
+	-- safe result permits clearing stale attributes, never unknown-state casting.
+	local parsed, state = pcall(SecureCmdOptionParse, "[combat] combat; safe")
+	return parsed and not (issecretvalue and issecretvalue(state)) and state == "safe"
 end
 
 local function number(value)

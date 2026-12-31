@@ -188,6 +188,14 @@ creation, attributes or geometry are changed there. Titan's underlying
 secure button or dispatching a second action. Missing or unknown combat
 state prevents self-casting, not eligible chat requests. Availability and
 missing counts remain aura/provider projections, not a general combat blocker.
+If `InCombatLockdown` is unreadable, self-casting remains unavailable. The
+broker uses native `SecureCmdOptionParse` with the same combat conditional
+as the visibility driver to independently verify when protected target
+cleanup is safe. A verified out-of-combat refresh clears any stale spell
+and selects chat only. An immediate click before refresh clears the changed
+spell without casting or chatting; a fresh click can request a teammate buff.
+Actual combat still forbids addon attribute/geometry updates. If the native
+parser is also unavailable or unreadable, it cannot authorize cleanup.
 No casting from events,
 timers, hovering, settings, broker fallback callbacks or retries. Mana,
 cooldown, form and native targeting restrictions can reject a cast; there is
@@ -316,3 +324,9 @@ After independent integrated review and authorized installation:
     absent providers remain safe. Leave combat: no automatic cast or chat,
     and the next out-of-combat druid click uses the secure self-cast again.
     Confirm no native chat restriction errors, double announcements or taint.
+14. While Buffs is **off**, hover its native Titan button: Disabled and
+    read-only availability must appear without enabling tracking. Leave and
+    re-enter, including in combat with the spell overlay hidden. No cast,
+    announcement or saved-setting change should occur. If nothing appears,
+    inspect native mouse ownership, current `OnEnter` callback and Lua errors;
+    source/fixture hover success alone does not prove live visibility.
