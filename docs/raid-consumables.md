@@ -28,9 +28,32 @@ retains the previous character cache, not a new false zero. A never-read bank
 remains `?`; opening an accessible character bank updates the bracketed total.
 Item names need not be loaded to count identified stacks.
 
+Character-bank reads follow the client's container contract: when
+`Enum.BagIndex.Bank` exists, read that regular bank and its bank bags; otherwise
+read purchased character-bank tabs. Never substitute an account-bank container.
+Regular bank bags follow `NUM_BAG_SLOTS + index`; explicit bank-bag enum entries
+are a fallback when that native constant is unavailable.
+`BANKFRAME_OPENED`, `PLAYERBANKSLOTS_CHANGED`, bank-bag and container updates
+refresh the cache on the existing next-frame update, including deposits while
+tracking is off. Closed-bank events retain the last-known quantities across
+reload. Aura updates and idle hover ticks do not rescan the bank.
+
+A complete bank scan is checked per item against native
+`C_Item.GetItemCount(id, true, false, false, false)` minus the carried count.
+Uses, reagent-bank and account-bank counts are excluded. Restricted or
+contradictory results retain positive last-known quantities, not a new empty
+bank; a contradicted cached zero becomes unknown. An incomplete container
+retains the previous bank snapshot. No speculative Rumsey variant or name
+pooling is used.
+
 Container identities, slot records and bag events are verified against
 the [Forever native container API](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ContainerDocumentation.lua)
 and [bag enum](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/BagIndexConstantsDocumentation.lua).
+The public Forever enum describes character-bank tabs, while the
+[Classic enum](https://github.com/Gethe/wow-ui-source/blob/ed79d945e8ae1d939ff3823170436f665a317092/Interface/AddOns/Blizzard_APIDocumentationGenerated/BagIndexConstantsDocumentation.lua)
+exposes `Bank = -1`. Container selection uses the runtime enum, not an assumed
+client layout. The native character-total arguments are documented in the
+[Forever item API](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua).
 Rumsey Rum Black Label uses verified item **21151**, maximum stack **10**.
 No additional account-bound Rumsey item ID has been verified; no name-based
 pooling or speculative variant IDs are added.

@@ -3,6 +3,7 @@ local events = CreateFrame("Frame")
 local config, cache
 local listeners, carried, auraStates = {}, {}, {}
 local bankOpen, dirty, inventoryAvailable = false, false, false
+local bankDirty = false
 local bagFresh, bankFresh = false, false
 local revision = 0
 local presetDialog, presetText, presetPending, presetScroll, presetContent
@@ -135,7 +136,9 @@ local function scan(bags, actionable)
 	local counts, choices, discovered = {}, {}, {}
 	for id in pairs(ns.RAID_CONSUMABLES) do counts[id] = 0 end
 	for _, bag in ipairs(bags) do
-		if not integer(bag) then error("Container identity unavailable.") end
+		if not public(bag) or type(bag) ~= "number" or not integer(math.abs(bag)) then
+			error("Container identity unavailable.")
+		end
 		local slots = C_Container.GetContainerNumSlots(bag)
 		if not integer(slots) then error("Container slots unavailable.") end
 		if actionable and bag == 0 and slots == 0 then error("Backpack not loaded.") end
@@ -190,7 +193,27 @@ local function carriedBags()
 end
 
 local function bankBags()
-	if not bankOpen or not C_Bank or not Enum or not Enum.BankType then error("Bank closed or API unavailable.") end
+	if not bankOpen then error("Bank closed.") end
+	local indexes = Enum and Enum.BagIndex
+	if indexes and indexes.Bank ~= nil then
+		local bank = indexes.Bank
+		if not public(bank) or type(bank) ~= "number" or not integer(math.abs(bank)) then
+			error("Character bank identity unavailable.")
+		end
+		local slots = C_Container.GetContainerNumSlots(bank)
+		if not integer(slots) or slots == 0 or not integer(NUM_BANKBAGSLOTS) then
+			error("Character bank not loaded.")
+		end
+		local bags, seen = { bank }, { [bank] = true }
+		for index = 1, NUM_BANKBAGSLOTS do
+			-- Regular bank bags follow the equipped bag slots; some clients expose stale bank-bag enums.
+			local bag = integer(NUM_BAG_SLOTS) and NUM_BAG_SLOTS + index or indexes["BankBag_" .. index]
+			if not integer(bag) or seen[bag] then error("Character bank bag identity unavailable.") end
+			bags[#bags + 1], seen[bag] = bag, true
+		end
+		return bags
+	end
+	if not C_Bank or not Enum or not Enum.BankType then error("Character bank API unavailable.") end
 	local kind = Enum.BankType.Character
 	local accessible = C_Bank.CanUseBank(kind)
 	if not public(accessible) or accessible ~= true then error("Character bank inaccessible.") end
@@ -204,12 +227,39 @@ local function bankBags()
 		if not public(tab) or type(tab) ~= "table" or not integer(tab.ID) or seen[tab.ID] then
 			error("Character bank tab identity unavailable.")
 		end
+		if tab.bankType ~= nil and (not public(tab.bankType) or tab.bankType ~= kind) then
+			error("Not a character bank tab.")
+		end
+		if indexes and indexes.CharacterBankTab_1 ~= nil then
+			local matched = false
+			for index = 1, 9 do
+				local bag = indexes["CharacterBankTab_" .. index]
+				if integer(bag) and tab.ID == bag then matched = true end
+			end
+			if not matched then error("Not a character bank container.") end
+		end
 		seen[tab.ID] = true
 		local slots = C_Container.GetContainerNumSlots(tab.ID)
 		if not integer(slots) or slots == 0 then error("Character bank tab not loaded.") end
 		bags[#bags + 1] = tab.ID
 	end
 	return bags
+end
+
+local function updateBank(counts)
+	local complete = true
+	for id, count in pairs(counts) do
+		local ok, total = pcall(C_Item.GetItemCount, id, true, false, false, false)
+		local bagOK, bags = pcall(C_Item.GetItemCount, id, false, false, false, false)
+		if ok and bagOK and integer(total) and integer(bags) and total >= bags and total - bags == count then
+			cache.bank[id] = count
+		else
+			-- A readable container can still be incomplete or the wrong bank. Never cache a false zero.
+			if cache.bank[id] == 0 then cache.bank[id] = nil end
+			complete = false
+		end
+	end
+	return complete
 end
 
 local function aura(spell)
@@ -244,10 +294,10 @@ local function refreshAuras()
 	end
 end
 
-function ns.RefreshRaidConsumables(silent)
+function ns.RefreshRaidConsumables(silent, eventDriven)
 	if not ns.InitializeRaidConsumables() then return end
 	dirty = false
-	carried, inventoryAvailable, bagFresh, bankFresh = {}, false, false, false
+	carried, inventoryAvailable, bagFresh = {}, false, false
 	if not InCombatLockdown() then
 		local ok, counts, choices, discovered = pcall(function() return scan(carriedBags(), true) end)
 		if ok then
@@ -255,20 +305,24 @@ function ns.RefreshRaidConsumables(silent)
 			for id in pairs(discovered) do config.discovered[id] = true end
 			carried, inventoryAvailable, bagFresh = choices, true, true
 		end
-		if bankOpen then
+		if bankOpen and (bankDirty or not eventDriven) then
+			bankDirty, bankFresh = false, false
 			local bankOK, bankCounts, _, bankDiscovered = pcall(function() return scan(bankBags(), false) end)
 			if bankOK then
-				cache.bank, cache.bankAt, bankFresh = bankCounts, time(), true
+				bankFresh = updateBank(bankCounts)
+				if bankFresh then cache.bankAt = time() end
 				for id in pairs(bankDiscovered) do config.discovered[id] = true end
 			end
 		end
+	else
+		bankFresh = false
 	end
 	refreshAuras()
 	if not silent then notify() end
 end
 
 function ns.RaidConsumableSnapshot(immediate)
-	if not config or immediate or dirty then ns.RefreshRaidConsumables(true) end
+	if not config or immediate or dirty then ns.RefreshRaidConsumables(true, not immediate) end
 	if not config then return end
 	refreshAuras()
 	local state = { enabled = config.enabled, clickToUse = config.clickToUse, goals = {}, total = 0, active = 0, unknown = 0,
@@ -635,14 +689,21 @@ for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE", 
 	"BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
 	"BAG_CONTAINER_UPDATE", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
 	"SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB" }) do events:RegisterEvent(event) end
+if Enum and Enum.BagIndex and Enum.BagIndex.Bank ~= nil then
+	events:RegisterEvent("PLAYERBANKBAGSLOTS_CHANGED")
+end
 events:SetScript("OnEvent", function(_, event, unit)
 	if event == "PLAYER_REGEN_DISABLED" then ns.ConfirmRaidConsumablePreset(false) end
 	if event == "UNIT_AURA" and (not public(unit) or unit ~= "player") then return end
-	if event == "BANKFRAME_OPENED" then bankOpen = true
-	elseif event == "BANKFRAME_CLOSED" then bankOpen, bankFresh = false, false end
+	if event == "BANKFRAME_OPENED" then bankOpen, bankDirty = true, true
+	elseif event == "BANKFRAME_CLOSED" then bankOpen, bankFresh, bankDirty = false, false, false
+	elseif bankOpen and (event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
+		or event == "BANK_TABS_CHANGED" or event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED"
+		or event == "BAG_CONTAINER_UPDATE" or event == "GET_ITEM_INFO_RECEIVED"
+		or event == "ITEM_DATA_LOAD_RESULT" or event == "PLAYER_REGEN_ENABLED") then bankDirty = true end
 	dirty = true
 	events:SetScript("OnUpdate", function()
 		events:SetScript("OnUpdate", nil)
-		ns.RefreshRaidConsumables()
+		ns.RefreshRaidConsumables(false, true)
 	end)
 end)

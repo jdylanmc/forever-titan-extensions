@@ -29,6 +29,19 @@ local function setup(saved, broker, beforeBroker)
 	end
 	env.C_Container.HasContainerItem = function(bag, slot) return (world.bags[bag] or {})[slot] ~= nil end
 	env.C_Container.GetContainerItemCooldown = function() return 0, world.cooldown or 0, world.cooldown and 0 or 1 end
+	env.C_Item.GetItemCount = function(id, includeBank, includeUses, includeReagentBank, includeAccountBank)
+		assert.is_false(includeUses); assert.is_false(includeReagentBank); assert.is_false(includeAccountBank)
+		local count = 0
+		for bag, contents in pairs(world.bags) do
+			if bag <= 5 or includeBank and bag == 6 then
+				for _, item in ipairs(contents) do
+					if item == id then count = count + (bag == 6 and world.bankCounts[id]
+						or world.items[id] and world.items[id].count or 0) end
+				end
+			end
+		end
+		return count
+	end
 	env.Enum.BankType = { Character = 0 }
 	env.C_Bank = {
 		CanUseBank = function() return world.bankUsable ~= false end,
@@ -597,6 +610,223 @@ describe("Raid Consumables read-only readiness hover", function()
 		end
 		error("Rumsey readiness row missing")
 	end
+
+		local function regularBank(world)
+			local env = world.env
+			env.C_Item.GetItemInfo = function() return nil end
+			env.Enum.BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4,
+				ReagentBag = 5, Bank = -1, BankBag_1 = 6, BankBag_2 = 7, AccountBankTab_1 = 15 }
+			env.NUM_BANKBAGSLOTS, env.NUM_BAG_SLOTS = 2, 5
+			env.C_Bank = nil
+			world.characterBank = { [-1] = {}, [6] = {}, [7] = {} }
+			local slots, id, info, present = env.C_Container.GetContainerNumSlots,
+				env.C_Container.GetContainerItemID, env.C_Container.GetContainerItemInfo,
+				env.C_Container.HasContainerItem
+			env.C_Container.GetContainerNumSlots = function(bag)
+				if world.characterBank[bag] then
+					if world.bankIncomplete and bag == 7 then return nil end
+					return bag == -1 and 28 or 8
+				end
+				return slots(bag)
+			end
+			env.C_Container.GetContainerItemID = function(bag, slot)
+				if world.characterBank[bag] then
+					local item = world.characterBank[bag][slot]
+					return item and item.id
+				end
+				return id(bag, slot)
+			end
+			env.C_Container.GetContainerItemInfo = function(bag, slot)
+				if world.characterBank[bag] then
+					local item = world.characterBank[bag][slot]
+					return item and { itemID = item.id, stackCount = item.count, isLocked = false }
+				end
+				return info(bag, slot)
+			end
+			env.C_Container.HasContainerItem = function(bag, slot)
+				if world.characterBank[bag] then return world.characterBank[bag][slot] ~= nil end
+				return present(bag, slot)
+			end
+			env.C_Item.GetItemCount = function(itemID, includeBank, includeUses, includeReagentBank, includeAccountBank)
+				assert.is_false(includeUses); assert.is_false(includeReagentBank); assert.is_false(includeAccountBank)
+				local count = world.items[itemID] and world.items[itemID].count or 0
+				if includeBank then
+					for _, contents in pairs(world.characterBank) do
+						for _, item in ipairs(contents) do
+							if item.id == itemID then count = count + item.count end
+						end
+					end
+				end
+				return count
+			end
+		end
+
+		it("refreshes a regular character bank deposit from zero on an open off broker tooltip", function()
+			local world, ns = setup({ raidConsumables = { tracked = { [21151] = true, [13512] = true },
+				cache = { bank = { [21151] = 0, [13512] = 6 } } } }, true)
+			regularBank(world)
+			world.env.DoctorsTitanExtensionsDB = { enabled = false }
+			world.env.Enum.BagIndex.BankBag_1 = 9
+			world.characterBank[6] = { { id = 13512, count = 6 } }
+			world:event("BANKFRAME_OPENED"); world:tick()
+			local tip = tooltip(world)
+			world.objects.DoctorsRaidConsumables.OnTooltipShow(tip); tip:Show()
+			assert.equals("[|cffff00000|r]", rumRow(tip).total.text)
+			world.characterBank[-1] = { { id = 21151, count = 10 }, { id = 21151, count = 7 } }
+			world:event("BAG_UPDATE", -1); world:event("PLAYERBANKSLOTS_CHANGED", 1); world:tick()
+			assert.equals("0", rumRow(tip).bags.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+			assert.equals("[17]", rumRow(tip).total.text)
+			assert.equals(6, ns.RaidConsumableSnapshot().bank[13512])
+			assert.is_true(ns.RaidConsumableSnapshot().bankFresh)
+			assert.equals("off", world.objects.DoctorsRaidConsumables.text)
+			assert.is_nil(ns.RaidConsumableSnapshot().action)
+			local reads, bankReads, read = 0, 0, world.env.C_Container.GetContainerItemID
+			world.env.C_Container.GetContainerItemID = function(bag, slot)
+				reads = reads + 1
+				if world.characterBank[bag] then bankReads = bankReads + 1 end
+				return read(bag, slot)
+			end
+			for _ = 1, 5 do world:tick(0.2) end
+			assert.equals(0, reads)
+			world:event("UNIT_AURA", "player"); world:tick()
+			assert.equals(0, bankReads)
+		end)
+
+		it("preserves character totals when moving bags to bank and updates withdrawals and reopen", function()
+			local world, ns = setup({ raidConsumables = { tracked = { [21151] = true } } }, true)
+			regularBank(world)
+			world:add(21151, 7)
+			world.characterBank[-1] = { { id = 21151, count = 10 } }
+			world:event("BANKFRAME_OPENED"); world:tick()
+			local tip = tooltip(world)
+			world.objects.DoctorsRaidConsumables.OnTooltipShow(tip); tip:Show()
+			assert.equals("[17]", rumRow(tip).total.text)
+			world.bags[0], world.items = {}, {}
+			world.characterBank[7] = { { id = 21151, count = 7 } }
+			world:event("BAG_UPDATE", 0); world:tick()
+			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals("[17]", rumRow(tip).total.text)
+			world.characterBank[7] = {}
+			world:add(21151, 7)
+			world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
+			assert.equals(10, ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals("[17]", rumRow(tip).total.text)
+			world:event("BANKFRAME_CLOSED"); world:tick()
+			world.characterBank[-1] = { { id = 21151, count = 8 } }
+			world:event("BANKFRAME_OPENED"); world:tick()
+			assert.equals(8, ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals("[15]", rumRow(tip).total.text)
+		end)
+
+		it("retains regular bank counts across close reload and unread containers without querying closed bank", function()
+			local world, ns = setup({ raidConsumables = { tracked = { [21151] = true } } })
+			regularBank(world)
+			world.characterBank[-1] = { { id = 21151, count = 10 }, { id = 21151, count = 7 } }
+			world:event("BANKFRAME_OPENED"); world:tick()
+			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			world.bankIncomplete = true
+			world.characterBank[-1] = {}
+			world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
+			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+			world:event("BANKFRAME_CLOSED"); world:tick()
+			local reload, nextNS = setup(world.env.DoctorsTitanExtensionsCharacterDB)
+			local read = reload.env.C_Container.GetContainerNumSlots
+			reload.env.C_Container.GetContainerNumSlots = function(bag)
+				assert.is_true(bag >= 0 and bag <= 5, "Never read a closed bank")
+				return read(bag)
+			end
+			reload:event("PLAYERBANKSLOTS_CHANGED"); reload:tick()
+			assert.equals(17, nextNS.RaidConsumableSnapshot(true).bank[21151])
+			assert.is_false(nextNS.RaidConsumableSnapshot().bankFresh)
+		end)
+
+		it("counts a newly tracked bank-only item while off without account bank pooling", function()
+			local world, ns = setup({}, true)
+			regularBank(world)
+			world.characterBank[6] = { { id = 21151, count = 10 }, { id = 21151, count = 7 } }
+			world:add(21151, 90, 15)
+			world:event("BANKFRAME_OPENED"); world:tick()
+			assert.is_true(ns.SetRaidConsumableTracked(21151, true))
+			local tip = tooltip(world)
+			world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+			assert.equals("[17]", rumRow(tip).total.text)
+			assert.is_false(ns.RaidConsumableSnapshot().enabled)
+		end)
+
+		it("does not publish a known bank zero when native includeBank contradicts a complete tab scan", function()
+			local world, ns = setup({ raidConsumables = { tracked = { [21151] = true },
+				cache = { bank = { [21151] = 17, [13512] = 6 } } } })
+			world:add(13512, 8, 6)
+			local count = world.env.C_Item.GetItemCount
+			world.env.C_Item.GetItemCount = function(id, includeBank, ...)
+				if id == 21151 then return includeBank and 17 or 0 end
+				return count(id, includeBank, ...)
+			end
+			world:event("BANKFRAME_OPENED"); world:tick()
+			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals(8, ns.RaidConsumableSnapshot().bank[13512])
+			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+			ns.InitializeRaidConsumables().cache.bank[21151] = 0
+			world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
+			assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
+		end)
+
+		it("retains individual bank quantities for restricted native counts without blocking other item updates", function()
+			local world, ns = setup({ raidConsumables = { tracked = { [21151] = true },
+				cache = { bank = { [21151] = 17 } } } })
+			world:add(13512, 8, 6)
+			local count = world.env.C_Item.GetItemCount
+			world.env.C_Item.GetItemCount = function(id, ...)
+				if id == 21151 then error("restricted") end
+				return count(id, ...)
+			end
+			world:event("BANKFRAME_OPENED"); world:tick()
+			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals(8, ns.RaidConsumableSnapshot().bank[13512])
+			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+		end)
+
+	it("waits for regular bank slots to load and never clears other cached items on partial stack reads", function()
+		local world, ns = setup({ raidConsumables = { tracked = { [21151] = true },
+			cache = { bank = { [13512] = 6 } } } })
+		regularBank(world)
+		local slots = world.env.C_Container.GetContainerNumSlots
+		world.env.C_Container.GetContainerNumSlots = function(bag)
+			if bag == -1 then return 0 end
+			return slots(bag)
+		end
+		world:event("BANKFRAME_OPENED"); world:tick()
+		assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
+		assert.equals(6, ns.RaidConsumableSnapshot().bank[13512])
+		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+		world.env.C_Container.GetContainerNumSlots = slots
+		world.characterBank[-1] = { { id = 21151, count = 10 }, { id = 21151, count = 7 } }
+		world.characterBank[6] = { { id = 13512, count = 6 } }
+		world:event("BAG_UPDATE", -1); world:tick()
+		assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+		local info = world.env.C_Container.GetContainerItemInfo
+		world.env.C_Container.GetContainerItemInfo = function(bag, slot)
+			if bag == 6 then return { itemID = 13512 } end
+			return info(bag, slot)
+		end
+		world.characterBank[-1] = {}
+		world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
+		assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+		assert.equals(6, ns.RaidConsumableSnapshot().bank[13512])
+		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+	end)
+
+	it("rejects purchased tab metadata pointing at account-bank containers", function()
+		local world, ns = setup({ raidConsumables = { tracked = { [21151] = true },
+			cache = { bank = { [21151] = 17 } } } })
+		world.env.Enum.BagIndex = { CharacterBankTab_1 = 6, AccountBankTab_1 = 15 }
+		world.tabs = { { ID = 15 } }
+		world:add(21151, 90, 15)
+		world:event("BANKFRAME_OPENED"); world:tick()
+		assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+	end)
 
 	it("keeps secure broker hover fresh without rescanning 192 slots on idle ticks", function()
 		local world, ns = setup({ raidConsumables = {
