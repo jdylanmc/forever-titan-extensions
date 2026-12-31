@@ -244,7 +244,9 @@ local function bankBags()
 	if not public(tabs) or type(tabs) ~= "table" or not integer(number) or #tabs ~= number or number == 0 then
 		error("Character bank tabs incomplete.")
 	end
-	local bags, seen = {}, {}
+	local playerBags = C_Bank.ShouldUsePlayerBagsInBank and C_Bank.ShouldUsePlayerBagsInBank()
+	local allowEmptyBags = public(playerBags) and playerBags == true
+	local bags, seen, totalSlots = {}, {}, 0
 	for _, tab in ipairs(tabs) do
 		if not public(tab) or type(tab) ~= "table" or not integer(tab.ID) or seen[tab.ID] then
 			error("Character bank tab identity unavailable.")
@@ -262,9 +264,14 @@ local function bankBags()
 		end
 		seen[tab.ID] = true
 		local slots = C_Container.GetContainerNumSlots(tab.ID)
-		if not integer(slots) or slots == 0 then error("Character bank tab not loaded.") end
+		-- Purchased bank-bag slots can be unequipped on Forever.
+		if not integer(slots) or slots == 0 and not allowEmptyBags then
+			error("Character bank tab not loaded.")
+		end
+		totalSlots = totalSlots + slots
 		bags[#bags + 1] = tab.ID
 	end
+	if totalSlots == 0 then error("Character bank not loaded.") end
 	return bags
 end
 
