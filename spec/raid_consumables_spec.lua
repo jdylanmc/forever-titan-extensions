@@ -198,7 +198,7 @@ local function assertCounts(tip, index, bags, total)
 end
 
 describe("Raid Consumables hover sections", function()
-	it("shows the high-end elixir baseline for Restoration without selecting or consuming it", function()
+	it("keeps unchecked high-end elixirs below an empty personal selection", function()
 		local world, ns = setup({ raidConsumables = {
 			tracked = {}, cache = { bank = { [13452] = 8, [250351] = 7 } },
 		} }, nil, nil, true)
@@ -213,16 +213,20 @@ describe("Raid Consumables hover sections", function()
 			if row.id == 250351 then grizzly = row end
 		end
 		for id in pairs(ns.RAID_ENDGAME_ELIXIRS) do assert.is_true(seen[id]) end
-		assert.equals("Raid", mongoose.section); assert.equals("Raid", grizzly.section)
+		assert.equals("Other consumables", mongoose.section); assert.equals("Other consumables", grizzly.section)
 		assert.equals(0, mongoose.bags); assert.equals(8, mongoose.bank)
 		assert.equals(0, grizzly.bags); assert.equals(7, grizzly.bank)
-		assert.is_nil(seen[9187]); assert.is_nil(seen[9206]); assert.is_nil(seen[9179])
-		assert.is_nil(seen[13933]) -- Caster food is not added by the all-class elixir baseline.
+		assert.is_nil(seen[9187]); assert.is_nil(seen[9206]); assert.is_true(seen[9179])
+		assert.is_true(seen[13933])
+		assert.is_nil(seen[787]) -- No full low-level food catalogue.
 		assert.same(before, ns.RaidConsumableSnapshot())
 		assert.same({}, ns.InitializeRaidConsumables().tracked)
 		assert.equals(0, before.total); assert.is_nil(before.action)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip, false)
+		assert.equals("My consumables", tip.lines[2].left)
+		assert.equals("Other consumables", tip.lines[4].left)
+		assert.is_true(tip.raidReadinessDivider:IsShown())
 		for index, row in ipairs(model.rows) do
 			if row.id == 13452 then
 				assert.equals("|cffff00000|r", tip.raidReadinessRows[index].bags.text)
@@ -242,7 +246,7 @@ describe("Raid Consumables hover sections", function()
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 	end)
 
-	it("retains explicitly selected weaker elixirs below raid stock but never recommends them", function()
+	it("keeps checked weaker and overlapping elixirs above other stock and retains unchecked discoveries", function()
 		local world, ns = setup({ raidConsumables = {
 			tracked = { [9187] = true, [9206] = true, [9179] = true },
 			discovered = { [9187] = true, [9206] = true },
@@ -255,29 +259,31 @@ describe("Raid Consumables hover sections", function()
 		local bottom, seen = false, {}
 		for _, row in ipairs(model.rows) do
 			assert.is_nil(seen[row.id]); seen[row.id] = true
-			if row.section == "Everything else" then bottom = true
+			if row.section == "Other consumables" then bottom = true
 			else assert.is_false(bottom) end
 			if row.id == 9187 then
-				assert.equals("Everything else", row.section)
+				assert.equals("My consumables", row.section)
 				assert.equals(2, row.bags); assert.equals(4, row.bank)
 			elseif row.id == 9206 or row.id == 9179 then
-				assert.equals("Everything else", row.section)
+				assert.equals("My consumables", row.section)
 			end
 		end
 		assert.is_true(seen[9187]); assert.is_true(seen[9206]); assert.is_true(seen[9179])
 		assert.is_true(seen[13452]); assert.is_true(seen[250351])
 		assert.same({ [9187] = true, [9206] = true, [9179] = true }, ns.InitializeRaidConsumables().tracked)
 		ns.SetRaidConsumableTracked(9187, false); ns.SetRaidConsumableTracked(9206, false)
+		local retained = {}
 		for _, row in ipairs(ns.RaidConsumableReadiness(false).rows) do
-			assert.is_not.equals(9187, row.id); assert.is_not.equals(9206, row.id)
+			if row.id == 9187 or row.id == 9206 then
+				retained[row.id] = true
+				assert.equals("Other consumables", row.section)
+			end
 		end
-		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do
-			assert.is_not.equals(9187, id); assert.is_not.equals(9206, id)
-		end
+		assert.same({ [9187] = true, [9206] = true }, retained)
 		assert.equals(4, ns.RaidConsumableSnapshot().bank[9187])
 	end)
 
-	it("moves only known full class-buff overlap below all raid inventory without changing selections", function()
+	it("puts every checked healer item above unchecked recommendations including unsupported selections", function()
 		local world, ns = setup({ raidConsumables = { tracked = {
 			[9179] = true, [13511] = true, [13933] = true, [13444] = true,
 			[20520] = true, [12662] = true, [250338] = true, [250347] = true,
@@ -292,17 +298,19 @@ describe("Raid Consumables hover sections", function()
 		for _, row in ipairs(model.rows) do
 			assert.is_nil(seen[row.id])
 			seen[row.id] = true
-			if row.id == 9179 or row.id == 250347 then
-				assert.equals("Everything else", row.section)
-				if row.id == 9179 then assert.equals(7, row.bags) end
-			else
-				assert.equals("Raid", row.section)
-			end
+			local checked = before.tracked[row.id] or row.id == 12662 and before.tracked[20520]
+			assert.equals(checked and "My consumables" or "Other consumables", row.section)
+			if row.id == 9179 then assert.equals(7, row.bags) end
 		end
-		assert.equals(11, #model.rows)
-		assert.equals("Everything else", model.rows[#model.rows].section)
+		assert.equals("Other consumables", model.rows[#model.rows].section)
 		assert.is_true(seen[12662]); assert.is_nil(seen[20520])
 		assert.is_true(seen[17020]); assert.is_true(seen[999999])
+		assert.is_table(ns.RAID_CONSUMABLES[9179].classBuffOverlap)
+		for _, row in ipairs(model.rows) do
+			if row.id == 13452 or row.id == 250351 or row.id == 17020 then
+				assert.equals("Other consumables", row.section)
+			end
+		end
 		assert.same(before, ns.RaidConsumableSnapshot())
 	end)
 
@@ -316,9 +324,14 @@ describe("Raid Consumables hover sections", function()
 		world:add(13511, 20); world:add(9179, 5)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals(5, #tip.lines)
-		assert.equals("Raid", tip.lines[2].left)
-		assert.equals("Everything else", tip.lines[4].left)
+		assert.equals("My consumables", tip.lines[2].left)
+		assert.equals("Other consumables", tip.lines[6].left)
+		local divider = tip.raidReadinessDivider
+		assert.is_true(divider:IsShown()); assert.is_false(divider.mouse)
+		assert.equals(8, divider:GetHeight()); assert.equals(1, divider.line:GetHeight())
+		assert.equals(tip.raidReadinessRows[1]:GetWidth(), divider:GetWidth())
+		assert.equals(0, divider.spacer.alpha)
+		assert.is_nil(divider.name); assert.is_nil(divider.bags); assert.is_nil(divider.total)
 		local raid, other = tip.raidReadinessRows[1], tip.raidReadinessRows[2]
 		assert.equals("|T133970:16:16|t |cff00ff00Item 13511|r", raid.name.text)
 		assert.equals("|cff00ff0020|r", raid.bags.text)
@@ -332,31 +345,87 @@ describe("Raid Consumables hover sections", function()
 		assert.is_true(raid:GetTop() > other:GetTop())
 		assert.equals(16, raid:GetHeight()); assert.equals(16, other:GetHeight())
 		local frames = #world.frames
+		local lines = #tip.lines
 		for _ = 1, 3 do ns.AddRaidConsumableTooltip(tip, false) end
-		assert.equals(frames, #world.frames); assert.equals(5, #tip.lines)
+		assert.equals(frames, #world.frames); assert.equals(lines, #tip.lines)
+		tip:Show()
 		ns.SetRaidConsumableTracked(9179, false)
-		ns.AddRaidConsumableTooltip(tip, false)
-		assert.equals(3, #tip.lines); assert.is_false(other:IsShown())
-		assert.equals("Raid", tip.lines[2].left)
+		assert.equals("Other consumables", tip.lines[5].left)
+		assert.is_true(other:IsShown())
+		local moved
+		for _, row in ipairs(tip.raidReadinessRows) do
+			if row.name.text:find("Item 9179", 1, true) then moved = row end
+		end
+		assert.equals("|cffb3b3005|r", moved.bags.text)
+		assert.equals("[|cff59ffff40|r]", moved.total.text)
+		assert.is_true(ns.InitializeRaidConsumables().tracked[13511])
+		assert.is_nil(ns.InitializeRaidConsumables().tracked[9179])
 		tip:ClearLines()
 		assert.is_false(raid:IsShown())
 		assert.equals(1, raid.spacer.alpha)
+		assert.is_false(divider:IsShown()); assert.equals(1, divider.spacer.alpha)
 	end)
 
-	it("keeps Greater Intellect in Everything else with no provider and omits empty headers", function()
+	it("keeps Greater Intellect checked above the divider without a provider and updates reagent toggles", function()
 		local world, ns = setup({ raidConsumables = { tracked = { [9179] = true } } })
 		world.class = "WARRIOR"
 		local model = ns.RaidConsumableReadiness()
-		assert.equals("Everything else", model.rows[#model.rows].section)
-		ns.CurrentRaidReagents = function() return {}, "None" end
+		assert.equals("My consumables", model.rows[1].section)
+		assert.equals(9179, model.rows[1].id)
+		ns.CurrentRaidReagents = function() return { [17020] = true }, "Known" end
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals(3, #tip.lines)
-		assert.equals("Everything else", tip.lines[2].left)
+		assert.equals("My consumables", tip.lines[2].left)
+		tip:Show()
+		assert.is_true(ns.SetRaidConsumableTracked(17020, true))
+		local top = {}
+		for _, row in ipairs(ns.RaidConsumableReadiness(false).rows) do
+			if row.section == "My consumables" then top[row.id] = true end
+		end
+		assert.same({ [9179] = true, [17020] = true }, top)
+		ns.SetRaidConsumableTracked(17020, false)
 		ns.SetRaidConsumableTracked(9179, false)
-		ns.AddRaidConsumableTooltip(tip, false)
-		assert.equals(1, #tip.lines)
-		assert.is_false(tip.raidReadinessRows[1]:IsShown())
+		assert.equals("Other consumables", tip.lines[4].left)
+		assert.is_true(tip.raidReadinessDivider:IsShown())
+		for _, row in ipairs(ns.RaidConsumableReadiness(false).rows) do
+			assert.equals("Other consumables", row.section)
+		end
+		local visible = {}
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do visible[id] = true end
+		assert.is_true(visible[17020])
+	end)
+
+	it("uses only confirmed healer preset checks on top and preserves category rank and complete unique inventory", function()
+		local world, ns = setup(nil, nil, nil, true)
+		specialization(world, "Restoration", "HEALER")
+		assert.is_true(ns.RequestRaidConsumablePreset("DRUID:Restoration"))
+		assert.is_true(ns.ConfirmRaidConsumablePreset(true))
+		world:add(787, 2)
+		local before = world:refresh()
+		local model = ns.RaidConsumableReadiness(false)
+		local seen, top, bottom, prior = {}, {}, false, 0
+		local ranks = { flask = 1, elixir = 2, food = 3, alcohol = 4,
+			potion = 5, rune = 6, utility = 7, weapon = 8, reagent = 9 }
+		for _, row in ipairs(model.rows) do
+			assert.is_nil(seen[row.id]); seen[row.id] = true
+			if row.section == "My consumables" then
+				assert.is_false(bottom)
+				top[row.id] = true
+			elseif not bottom then bottom, prior = true, 0 end
+			assert.is_true(ranks[row.group] >= prior)
+			prior = ranks[row.group]
+		end
+		assert.same(before.tracked, top)
+		assert.equals(13511, model.rows[1].id)
+		assert.is_nil(top[13452]); assert.is_nil(top[250351])
+		assert.is_true(seen[787]); assert.is_true(seen[13452]); assert.is_true(seen[250351])
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do
+			local item = ns.RAID_CONSUMABLES[id]
+			local base = item.equivalent or (id == 20520 and 12662 or id)
+			assert.is_true(seen[base])
+		end
+		assert.same(before, ns.RaidConsumableSnapshot())
+		assert.is_false(before.enabled); assert.is_nil(before.action)
 	end)
 end)
 
@@ -1232,7 +1301,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		ns.SetRaidConsumableEnabled(true); ns.SetRaidConsumableClickToUse(true)
 		local tip = tooltip(world)
 		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
-		assert.equals(1, #ns.RaidConsumableReadiness().rows)
+		assert.equals(20747, ns.RaidConsumableReadiness().rows[1].id)
 		assert.matches("Lesser Mana Oil", tip.raidReadinessRows[1].name.text)
 		local state = ns.RaidConsumableSnapshot()
 		assert.equals(0, state.total); assert.is_nil(state.action)
@@ -1327,7 +1396,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		rows[2] = nil
 		ns.AddRaidConsumableTooltip(tip)
 		assert.is_true(first:IsShown()); assert.is_false(second:IsShown())
-		assert.equals(3, #tip.lines)
+		assert.equals(5, #tip.lines)
 		tip:ClearLines()
 		assert.is_false(first:IsShown()); assert.is_false(second:IsShown())
 		assert.equals(1, first.spacer.alpha); assert.equals(200, tip.minimumWidth)
@@ -1385,12 +1454,16 @@ describe("Raid Consumables read-only readiness hover", function()
 			local tip = tooltip(world)
 			ns.AddRaidConsumableTooltip(tip)
 			local rows = ns.RaidConsumableReadiness().rows
-			assert.equals(2, #rows); assert.equals(21151, rows[1].id)
+			assert.equals(21151, rows[1].id)
 			assert.equals("Runes", rows[2].name); assert.equals("rune", rows[2].group)
+			assert.equals("My consumables", rows[2].section)
+			local runeRows = 0
+			for _, row in ipairs(rows) do if row.group == "rune" then runeRows = runeRows + 1 end end
+			assert.equals(1, runeRows)
 			assert.equals(5, rows[2].bags); assert.equals(15, rows[2].bank)
 			assert.equals("|T134423:16:16|t |cff00ff00Runes|r", tip.raidReadinessRows[2].name.text)
 			assertCounts(tip, 3, "|cffb3b3005|r", "[|cff00ff0020|r]")
-			assert.equals(4, #tip.lines)
+			assert.equals(#rows + 4, #tip.lines)
 			local after = ns.RaidConsumableSnapshot()
 			assert.same(tracked, after.tracked)
 			assert.equals(3, after.bags[20520]); assert.equals(2, after.bags[12662])
@@ -1453,7 +1526,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_nil(ns.InitializeRaidConsumables().tracked[12662])
 		ns.SetRaidConsumableTracked(20520, false)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals(1, #tip.lines)
+		assert.equals("My consumables", tip.lines[2].left)
+		assert.equals("Other consumables", tip.lines[4].left)
 	end)
 
 	it("uses the conservative native combined rune stack threshold and neutral unread metadata", function()
@@ -1605,7 +1679,7 @@ describe("Raid Consumables read-only readiness hover", function()
 			ns.AddRaidConsumableTooltip(tip)
 			assert.equals("|T134400:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
 			assertCounts(tip, 2, "|cffff00000|r", "[?]")
-			assert.equals(#ns.RaidConsumableReadiness().rows + 2, #tip.lines)
+			assert.equals(#ns.RaidConsumableReadiness().rows + 4, #tip.lines)
 		end
 		world.env.C_Item.GetItemIconByID = nil
 		ns.AddRaidConsumableTooltip(tip)
@@ -1619,7 +1693,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals("|T133970:16:16|t Flask of Distilled Wisdom", tip.raidReadinessRows[1].name.text)
 	end)
 
-	it("adds each item's native icon inline with a Raid heading without changing stock and actions", function()
+	it("adds each item's native icon inline with personal section headings without changing stock and actions", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
 		world.env.C_Item.GetItemIconByID = function(id) return id + 100000 end
@@ -1632,7 +1706,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals("|T113511:16:16|t Item 13511", tip.raidReadinessRows[1].name.text)
 		assertCounts(tip, 2, "2", "[7]")
 		local model = ns.RaidConsumableReadiness()
-		assert.equals(#model.rows + 2, #tip.lines)
+		assert.equals(#model.rows + 4, #tip.lines)
 		for index, row in ipairs(model.rows) do
 			local label = tip.raidReadinessRows[index].name.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
 			assert.equals("|T" .. (row.id + 100000) .. ":16:16|t " .. row.name, label)
@@ -1668,13 +1742,10 @@ describe("Raid Consumables read-only readiness hover", function()
 			assert.is_nil(found[row.id]); found[row.id] = row.tier
 			assert.equals(0, row.bags); assert.is_nil(row.bank); assert.equals("bank unknown", row.stock)
 		end
-		assert.same(expected, found)
+		for id, tier in pairs(expected) do assert.equals(tier, found[id]) end
 		assert.equals(13511, model.rows[1].id)
-		local ids = {}
-		for _, row in ipairs(model.rows) do ids[#ids + 1] = row.id end
-		assert.same({ 13511, 274273, 274274, 274275, 274276, 13513, 250333, 250341, 249870, 250066,
-			21151, 13444, 250949, 13446, 13457, 13456, 13458, 13459, 12662, 20748, 20747, 20749 }, ids)
-		assert.is_nil(found[13512]); assert.is_nil(found[250351]); assert.is_nil(found[17020])
+		for _, row in ipairs(model.rows) do assert.equals("Other consumables", row.section) end
+		assert.equals("display", found[13512]); assert.equals("display", found[250351]); assert.is_nil(found[17020])
 	end)
 
 	it("keeps other class roles and ambiguous school choices honest and follows spec changes without replacing choices", function()
@@ -1689,7 +1760,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals("core", has(tank, 250329)); assert.equals("optional", has(tank, 250351))
 		specialization(world, "Fury", "DAMAGER")
 		local fury = ns.RaidConsumableReadiness()
-		assert.equals("core", has(fury, 250351)); assert.is_nil(has(fury, 250329))
+		assert.equals("core", has(fury, 250351)); assert.equals("display", has(fury, 250329))
 		world.playerClassID = "DRUID"
 		specialization(world, "Feral", "TANK")
 		assert.equals("core", has(ns.RaidConsumableReadiness(), 250329))
@@ -1700,7 +1771,9 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals("optional", has(ns.RaidConsumableReadiness(), 9264))
 		assert.equals("optional", has(ns.RaidConsumableReadiness(), 6373))
 		world.env.C_SpecializationInfo.GetSpecialization = function() error("unread") end
-		assert.same({}, ns.RaidConsumableReadiness().rows)
+		for _, row in ipairs(ns.RaidConsumableReadiness().rows) do
+			assert.equals("Other consumables", row.section)
+		end
 		world.env.UnitClass = nil
 		assert.matches("Class / spec unread", ns.RaidConsumableReadiness().profile)
 		assert.same({}, ns.InitializeRaidConsumables().tracked)
@@ -1719,12 +1792,12 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals(5, rows[13928].bags); assert.is_nil(rows[287974])
 		assert.equals("selected", rows[18253].tier)
 		assert.equals("selected", rows[13511].tier); assert.equals(8, rows[13511].bags)
-		assert.is_nil(rows[787]); assert.is_nil(rows[250333])
+		assert.is_nil(rows[787]); assert.equals("Other consumables", rows[250333].section)
 		assert.is_true(model.state.tracked[13511]); assert.is_nil(model.state.action)
 		assert.is_false(model.state.enabled)
 	end)
 
-	it("renders a title, Raid heading and three-column rows, with plain cached counts and live off updates", function()
+	it("renders a title, personal sections and three-column rows, with plain cached counts and live off updates", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
 		world.loading = true
@@ -1745,9 +1818,9 @@ describe("Raid Consumables read-only readiness hover", function()
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
 		assertCounts(tip, 2, "2", "[7]")
 		local model = ns.RaidConsumableReadiness()
-		assert.equals(#model.rows + 2, #tip.lines)
+		assert.equals(#model.rows + 4, #tip.lines)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals(#model.rows + 2, #tip.lines)
+		assert.equals(#model.rows + 4, #tip.lines)
 		for index, row in ipairs(tip.raidReadinessRows) do
 			assert.is_false(row.name.wrap); assert.equals("LEFT", row.name.align)
 			assert.is_false(row.bags.wrap); assert.equals("RIGHT", row.bags.align)
@@ -1773,7 +1846,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals(200, tip.minimumWidth)
 	end)
 
-	it("shows retained selections without tags and leaves an unread spec or unavailable model title-only", function()
+	it("shows retained selections without tags and keeps unread-spec inventory while an unavailable model stays title-only", function()
 		local world, ns = setup()
 		world.playerClassID = "ROGUE"
 		specialization(world, "Combat", "DAMAGER")
@@ -1790,7 +1863,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		world.env.C_SpecializationInfo.GetSpecialization = function() error("unread") end
 		ns.SetRaidConsumableTracked(18253, false)
 		ns.AddRaidConsumableTooltip(tip)
-		assert.equals(1, #tip.lines)
+		assert.equals("Other consumables", tip.lines[4].left)
 		ns.RaidConsumableReadiness = function() return nil end
 		ns.AddRaidConsumableTooltip(tip)
 		assert.equals(1, #tip.lines)
@@ -1803,12 +1876,14 @@ describe("Raid Consumables read-only readiness hover", function()
 		specialization(world, "Restoration", "HEALER")
 		world.combat = true
 		local model = ns.RaidConsumableReadiness()
-		assert.equals(3, model.rows[1].bags); assert.is_nil(model.rows[1].bank)
-		assert.is_nil(model.rows[2].bags); assert.equals("unknown", model.rows[2].stock)
+		assert.equals(21151, model.rows[1].id)
+		assert.is_nil(model.rows[1].bags); assert.equals("unknown", model.rows[1].stock)
+		assert.equals(13511, model.rows[2].id)
+		assert.equals(3, model.rows[2].bags); assert.is_nil(model.rows[2].bank)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assertCounts(tip, 2, "3", "[?]")
-		assertCounts(tip, 3, "?", "[?]")
+		assertCounts(tip, 2, "?", "[?]")
+		assertCounts(tip, 3, "3", "[?]")
 		world.combat = false
 		world:add(21151, 2)
 		ns.SetRaidConsumableClickToUse(true)
@@ -1913,13 +1988,17 @@ describe("Current-class raid reagent inventory", function()
 		spells(reopened, "DRUID", { [21850] = true, [20748] = true })
 		reopened.combat = true
 		local rows = nextNS.RaidConsumableReadiness().rows
-		assert.equals(3, rows[2].bags); assert.equals(17, rows[2].bank)
+		local seed
+		for _, row in ipairs(rows) do if row.id == 17038 then seed = row end end
+		assert.equals(3, seed.bags); assert.equals(17, seed.bank)
+		assert.equals("Other consumables", seed.section)
 		assert.is_false(nextNS.RaidConsumableSnapshot().bankFresh)
 	end)
 
 	it("uses native reagent icons and stack maximum with independent source colors and unknown totals", function()
 		local world, ns = setup()
 		spells(world, "DRUID", { [20748] = true })
+		ns.SetRaidConsumableTracked(17038, true)
 		world.stacks, world.cachedIcons = { [17038] = 20 }, { [17038] = 123456 }
 		world:add(17038, 4); world:add(17038, 16, 6); world:refresh()
 		local tip = tooltip(world)

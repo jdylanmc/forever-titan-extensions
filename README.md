@@ -62,6 +62,8 @@ per character. Raid Consumables contains its flat **My Raid Consumables**
 checklist, class/spec selectors and replacement preview directly in the tab.
 A separate **Left-click uses consumables** checkbox controls consumption without changing
 inventory tracking or checked items.
+Hover puts only checked items in **My consumables**, then a native divider and
+**Other consumables** for remaining curated/discovered stock and unselected class reagents.
 Preset apply replaces checked items only after confirmation, keeps optional and
 situational choices unchecked and does not enable the plugin.
 Raid Buffs contains inline enable, per-buff toggles, role profiles and

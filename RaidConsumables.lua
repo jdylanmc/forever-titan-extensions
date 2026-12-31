@@ -403,8 +403,7 @@ function ns.RaidConsumableVisibleIDs()
 	local ids = {}
 	for id, item in pairs(ns.RAID_CONSUMABLES) do
 		if config.tracked[id] or item.reagent and reagents[id]
-			or not item.reagent and (item.curated or config.discovered[id])
-				and (item.group ~= "elixir" or item.endgame or item.raidUtility or item.classBuffOverlap) then
+			or not item.reagent and (item.curated or config.discovered[id]) then
 			ids[#ids + 1] = id
 		end
 	end
@@ -482,7 +481,7 @@ function ns.RaidConsumableReadiness(immediate)
 	local state = ns.RaidConsumableSnapshot(immediate)
 	if not state then return end
 	local preset, profile = currentPreset()
-	local tiers, order, rows = {}, {}, {}
+	local tiers, order, rows, selected = {}, {}, {}, {}
 	if preset then
 		local rank = 0
 		for _, tier in ipairs({ "core", "optional", "situational" }) do
@@ -500,7 +499,12 @@ function ns.RaidConsumableReadiness(immediate)
 	end
 	for id in pairs(state.tracked) do
 		local base = readinessID(id)
+		selected[base] = true
 		if not ns.RAID_CONSUMABLES[id].reagent and not tiers[base] then tiers[base] = "selected" end
+	end
+	for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do
+		local base = readinessID(id)
+		if not ns.RAID_CONSUMABLES[id].reagent and not tiers[base] then tiers[base] = "display" end
 	end
 	for id, tier in pairs(tiers) do
 		local row = { id = id, name = id == 12662 and "Runes" or itemName(id),
@@ -546,11 +550,8 @@ function ns.RaidConsumableReadiness(immediate)
 	for _, row in ipairs(reagentRows) do rows[#rows + 1] = row end
 	local raid, other = {}, {}
 	for _, row in ipairs(rows) do
-		local item = ns.RAID_CONSUMABLES[row.id]
-		local elsewhere = item.classBuffOverlap
-			or item.group == "elixir" and not item.endgame and not item.raidUtility
-		row.section = elsewhere and "Everything else" or "Raid"
-		local section = elsewhere and other or raid
+		row.section = selected[row.id] and "My consumables" or "Other consumables"
+		local section = selected[row.id] and raid or other
 		section[#section + 1] = row
 	end
 	for _, row in ipairs(other) do raid[#raid + 1] = row end
@@ -592,12 +593,13 @@ function ns.AddRaidConsumableTooltip(tip, immediate)
 	local function count(value)
 		return value == nil and "?" or tostring(value)
 	end
-	local entries, section = {}, nil
+	local entries = { { kind = "header", name = "My consumables" } }
+	local other = false
 	for _, row in ipairs(model.rows) do
-		local nextSection = row.section or "Raid"
-		if section ~= nextSection then
-			section = nextSection
-			entries[#entries + 1] = { kind = "header", name = section }
+		if not other and row.section == "Other consumables" then
+			other = true
+			entries[#entries + 1] = { kind = "divider" }
+			entries[#entries + 1] = { kind = "header", name = "Other consumables" }
 		end
 		local icon, stack = tooltipItemData(row.id)
 		if row.id == 12662 then
@@ -615,6 +617,10 @@ function ns.AddRaidConsumableTooltip(tip, immediate)
 			bags = stockText(count(row.bags), row.bags, stack),
 			total = "[" .. stockText(count(total), total, stack) .. "]",
 		}
+	end
+	if not other then
+		entries[#entries + 1] = { kind = "divider" }
+		entries[#entries + 1] = { kind = "header", name = "Other consumables" }
 	end
 	ns.NativeTooltipColumns(tip, "raidReadiness", "Doctor's Raid Consumables", entries)
 	hoverTip = tip

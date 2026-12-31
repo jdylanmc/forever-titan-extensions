@@ -1,7 +1,9 @@
 # Current-class raid reagents
 
-Raid Consumables appends inventory-only recommended reagent rows after its
-consumables. These are **not selected buff goals** and never enable tracking,
+Raid Consumables shows inventory-only reagent rows after the consumable
+categories within each hover section. Only explicitly checked reagents appear
+in **My consumables**; other current-class reagents stay in **Other consumables**.
+These are **not selected buff goals** and never enable tracking,
 change the buff percentage, arm an item, or cast/craft anything. An explicitly
 preserved reagent selection remains visible even after a class or rank change.
 Otherwise only the current player's verified known-spell families appear.

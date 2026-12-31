@@ -177,19 +177,22 @@ auras count as active when every selected alternative is readable.
 Expiry is checked against the native expiration time, not a local timer.
 
 Hover is a stock check, including while **off** or with no checked items.
-It uses the current class/spec's existing core, optional and situational
-recommendations plus one explicit **high-end elixir** display baseline across
-classes, not the whole catalog. **Mongoose (13452)** and **Grizzly (250351)**
-therefore appear even for Restoration druids, unchecked and with zero carried
-stock or cached bank stock. This is inventory visibility, not a claim that
-these are optimal for a healer. It does not check items, apply a preset,
-enable consumption or change the percentage. Native specialization names
+**My consumables** contains only items checked in **My Raid Consumables**,
+including choices from a confirmed preset replacement. **Other consumables**
+contains all remaining existing curated, discovered and class/spec readiness
+items, including unchecked **Mongoose (13452)** and **Grizzly (250351)** for
+Restoration. Current-class reagents appear below unless explicitly checked
+through the same checklist. No automatic recommendations appear above the
+divider. An empty selection keeps the My consumables heading with no rows.
+Checkbox changes immediately redraw an open hover without changing counts,
+other choices, enable, consumption or percentage. Native specialization names
 select the profile; Feral uses the native tank/damage role. Unread specialization
 can use an explicitly saved same-class profile;
-otherwise retained selections and the high-end elixir baseline appear. Destruction shows school options
+otherwise retained selections, curated items and discoveries appear. Destruction shows school options
 unless an explicit matching school profile was saved.
 
-Hover shows its title, **Raid** / **Everything else** section headings and
+Hover shows its title, **My consumables** / **Other consumables** headings,
+a separate native frame divider and
 **one line** per consumable, with three columns:
 **[item icon] Item name**, **X**, and **[Y]**, where `X` is carried inventory (bags)
 and `Y` is the character total (bags plus bank). Bank is not shown separately.
@@ -203,17 +206,15 @@ keeps the full item name in the readiness model.
 Each name has an inline native item icon, using the native icon lookup or cached
 item artwork; unavailable artwork uses the existing question-mark icon.
 No count-column headers, item tags, profile summary or footer appear.
-Empty sections have no heading. **Everything else** contains records with
-verified full-bonus class-buff overlap (`classBuffOverlap`) and explicitly
-selected elixirs outside the high-end / raid-utility baseline. The latter is
-a display-tier decision, **not** a claim of class-buff non-stacking.
-High-end effects and other existing recommendations and selections stay in
-**Raid**, including runes and class
-reagents. This is a read-only display classification: it never checks, unchecks,
+Each canonical item appears once across both sections. Either selected rune
+puts the single combined **Runes** row above the divider while counting both
+physical items. Checked legacy or unsupported selections stay above too.
+Class-buff overlap metadata does not determine section membership.
+This is a read-only display partition: it never checks, unchecks,
 deletes or consumes an item, and never changes with group composition.
 
-**Elixir of Greater Intellect (9179)** is the confirmed baseline, always in
-**Everything else**, even without a mage. Its
+**Elixir of Greater Intellect (9179)** stays in **My consumables** when checked,
+even without a mage; otherwise it appears in **Other consumables**. Its
 [Forever item tooltip](https://nether.wowhead.com/forever/tooltip/item/9179)
 gives only +25 Intellect for one hour; the
 [Arcane Intellect tooltip (10157)](https://nether.wowhead.com/forever/tooltip/spell/10157)
@@ -226,22 +227,20 @@ evidence. **Elixir of Greater Spirit (250347)** gives
 [only +18 Spirit](https://nether.wowhead.com/forever/tooltip/item/250347), and
 [Divine Spirit (27841)](https://nether.wowhead.com/forever/tooltip/spell/27841)
 gives +40 Spirit, but matching stats alone do not verify non-stacking. Greater
-Spirit is not in the high-end baseline; an explicit selection appears in
-**Everything else** because of its tier, not an unverified non-stacking claim.
+Spirit follows the same checked-item partition, not a non-stacking claim.
 **Elixir of Sages (250338)** gives
 [+25 Spirit and +2% critical hit chance](https://nether.wowhead.com/forever/tooltip/item/250338);
 its extra bonus may remain useful. Sages, Owl, Cunning and other unknown or
-partial high-end overlaps therefore stay in **Raid**, not falsely labeled fully redundant.
-Their existing inventory-only goal/action policy is unchanged. Further moves
-require full-effect compatibility evidence or an explicit human decision about
-partial overlaps; the `safety` stat tags are not that evidence.
+partial overlaps follow explicit selection like every other item, not a label
+of full redundancy. Their existing inventory-only goal/action policy is
+unchanged; the `safety` stat tags are not compatibility evidence.
 
 The single `RAID_ENDGAME_ELIXIRS` display set uses existing curated guide records:
 Phalanx, Greater Fortitude, Greater Defense, Grizzly, Mongoose, Cunning, Winterfall
 Firewater, Greater Arcane, Owl, Sages, Greater Cleric's, Greater Mageblood, Wicked
 Regeneration, Shadow / Nature / Frost / Fire / Holy Power and Gift of Arthas.
-Existing Juju and Distilled Firewater raid-utility rows remain in Raid when
-recommended or selected. The set adds no food/potion catalog dump and does not
+Existing Juju and Distilled Firewater rows follow the checked-item partition.
+The hover does not add the full low-level food catalog and does not
 modify role preset replacements, goals, checked items or automatic actions.
 
 [Mongoose's primary tooltip](https://nether.wowhead.com/forever/tooltip/item/13452)
@@ -252,9 +251,8 @@ verifies +25 Strength and +2% critical hit chance. Existing weaker
 [Greater Strength (9206)](https://nether.wowhead.com/forever/tooltip/item/9206)
 provide +25 of their stat without that extra bonus. They are retained as
 inventory-only supported legacy selections, not recommended or automatically
-checked. Selected weaker elixirs remain in **Everything else** and in settings
-so they can be unchecked; unselected discoveries outside the elixir baseline
-do not expand the focused checklist.
+checked. Selected weaker elixirs appear in **My consumables**; after unchecking,
+retained discoveries remain in **Other consumables** and in settings.
 
 Within each section, priority is
 flasks, elixirs, food, alcohol, potions, runes, utility, then weapon oils/stones.

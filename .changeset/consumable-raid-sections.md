@@ -2,4 +2,4 @@
 "forever-titan-extensions": patch
 ---
 
-Split Raid Consumables hover inventory into Raid and Everything else. Show a focused high-end elixir inventory baseline across classes, including unchecked Mongoose and Grizzly for Restoration. Retain selected weaker elixirs and class-buff-redundant Greater Intellect below raid stock. Partial-overlap high-end effects stay in Raid pending compatibility evidence. Preserve selections, icons, three-column counts, stock colors, runes and class reagents; visibility never enables consumption.
+Split Raid Consumables hover into My consumables and Other consumables with a native divider. Only checked My Raid Consumables items appear on top, including confirmed preset choices, selected Greater Intellect and either selected rune in the pooled Runes row. Keep unchecked curated and discovered items, including Mongoose, Grizzly and unselected class reagents, below. Preserve choices, icons, three-column counts, stock colors and bank cache; checkbox changes immediately update an open hover without enabling consumption.
