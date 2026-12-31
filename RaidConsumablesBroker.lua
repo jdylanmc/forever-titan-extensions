@@ -25,7 +25,7 @@ local function geometry()
 	if not number(rect.left) or not number(rect.bottom) or not number(rect.width) or not number(rect.height) then return end
 	-- Never cover another Titan plugin's click target.
 	for _, key in ipairs({ "ForeverMacroManagerFood", "ForeverMacroManagerWater",
-		"ForeverMacroManagerBandage", "ForeverMacroManagerSpecGear" }) do
+		"ForeverMacroManagerBandage", "ForeverMacroManagerSpecGear", "DoctorsRaidBuffs" }) do
 		local other = _G["TitanPanel" .. key .. "Button"]
 		if other and other:IsVisible() then
 			local x, y, w, h, s = other:GetLeft(), other:GetBottom(), other:GetWidth(), other:GetHeight(), other:GetEffectiveScale()

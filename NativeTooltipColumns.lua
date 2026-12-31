@@ -1,6 +1,12 @@
 local _, ns = ...
 local GAP = 12
 
+local function leftLine(tip, index)
+	if type(tip.GetLeftLine) == "function" then return tip:GetLeftLine(index) end
+	-- Classic templates expose their line regions, not the newer mixin accessor.
+	return tip["TextLeft" .. index] or _G[tip:GetName() .. "TextLeft" .. index]
+end
+
 function ns.NativeTooltipColumns(tip, key, title, entries, limitProviders)
 	local rowsKey, activeKey = key .. "Rows", key .. "Active"
 	local minimumKey, forcedKey = key .. "MinimumWidth", key .. "ForcedWidth"
@@ -64,7 +70,7 @@ function ns.NativeTooltipColumns(tip, key, title, entries, limitProviders)
 			height = math.ceil(height)
 			-- Native lines reserve height and anchor the independently aligned cells.
 			tip:AddLine("|T134400:" .. height .. ":1|t", 1, 1, 1)
-			row.spacer = tip:GetLeftLine(tip:NumLines())
+			row.spacer = leftLine(tip, tip:NumLines())
 			row.spacer:SetAlpha(0)
 			row:ClearAllPoints()
 			row:SetPoint("TOPLEFT", row.spacer, "TOPLEFT", 0, 0)

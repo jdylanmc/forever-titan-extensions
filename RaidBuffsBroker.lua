@@ -64,7 +64,15 @@ local function setAction(action)
 	end
 end
 
+local function hideTooltip(button)
+	if GameTooltip:GetOwner() == button then GameTooltip:Hide() end
+end
+
 local function showTooltip(button)
+	if not button.doctorsRaidBuffHoverHide then
+		button.doctorsRaidBuffHoverHide = true
+		button:HookScript("OnHide", hideTooltip)
+	end
 	GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
 	ns.AddRaidBuffTooltip(GameTooltip)
 	GameTooltip:Show()
@@ -110,11 +118,7 @@ local function create()
 		armed = nil
 	end)
 	overlay:SetScript("OnEnter", showTooltip)
-	local function hideTooltip(self)
-		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
-	end
 	overlay:SetScript("OnLeave", hideTooltip)
-	overlay:HookScript("OnHide", hideTooltip)
 end
 
 function ns.ShowRaidBuffMenu()
@@ -168,6 +172,8 @@ local function register()
 	if not broker then return end
 	object = broker:GetDataObjectByName("DoctorsRaidBuffs") or broker:NewDataObject("DoctorsRaidBuffs", {
 		type = "data source", label = "Buffs", icon = 135987, text = "off",
+		OnEnter = showTooltip,
+		OnLeave = hideTooltip,
 		OnTooltipShow = ns.AddRaidBuffTooltip,
 		OnClick = function(_, mouse)
 			if mouse == "RightButton" then ns.ShowRaidBuffMenu()

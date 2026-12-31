@@ -23,10 +23,12 @@ function ns.AddRaidBuffTooltip(tip)
 	if not model.state.enabled then entries[#entries + 1] = "Disabled" end
 	if model.state.playerClassUnknown then entries[#entries + 1] = "Class: Unknown"
 	elseif not model.state.profile then entries[#entries + 1] = "Role: Unknown" end
+	local empty = #model.available == 0 and #model.unavailable == 0 and #model.unknown == 0
+	if empty and not model.state.playerClassUnknown then entries[#entries + 1] = "No tracked buffs" end
 	for _, section in ipairs({
 		{ "Available", model.available }, { "Unavailable", model.unavailable }, { "Unknown", model.unknown },
 	}) do
-		if #section[2] > 0 or section[1] ~= "Unknown" then
+		if #section[2] > 0 or not empty and section[1] ~= "Unknown" then
 			entries[#entries + 1] = section[1]
 			for _, row in ipairs(section[2]) do
 				local status = row.status == "active" and "Active" or row.status == "missing" and "Missing" or "Unknown"

@@ -25,6 +25,8 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
 - **Doctor's Raid Buffs**: opt-in player-only long-duration class-buff checks.
   Hover separates Available and Unavailable tracked buffs in aligned native
   columns, with current provider names, player aura status and freshness colors.
+  Hover also works while disabled, without enabling tracking or casting.
+  If no buffs are tracked, hover shows a short status instead of an empty list.
   Per-buff toggles default on; disabled and own-class buffs never count or
   request. Unknown player class blocks requests without using cached identity.
   Own-class buffs may appear Available as **Yourself**, without becoming requests.

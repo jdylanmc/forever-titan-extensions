@@ -468,6 +468,141 @@ describe("Doctor's Raid Buffs", function()
 	end
 
 	describe("Raid Buffs read-only availability hover", function()
+		local function titanHover(world)
+			local object, tip = world.objects.DoctorsRaidBuffs, world.env.GameTooltip
+			world:attachRaidTitan()
+			world.titan:SetScript("OnEnter", function(self)
+				if object.OnEnter then object.OnEnter(self)
+				else object.OnTooltipShow(tip); tip:Show() end
+			end)
+			world.titan:SetScript("OnLeave", function(self)
+				if object.OnLeave then object.OnLeave(self) else tip:Hide() end
+			end)
+			local reference = os.getenv("DTE_TITAN_LDB")
+			if reference then
+				local file = assert(io.open(reference))
+				local source = file:read("*a"); file:close()
+				local scripts = assert(source:match("(local function GenTooltipScripts%(frame%).-)\n%-%-%-Update Titan button"),
+					"Installed Titan tooltip dispatch function not found")
+				world.env.Titan_Debug = { Out = function() end }
+				world.env.Titan_G = { plugins = {
+					OnEnter = function() error("Titan fallback must not replace the broker's own hover") end,
+					OnLeave = function() error("Titan fallback must not replace the broker's own leave") end,
+				} }
+				local library = world.env.LibStub
+				world.env.LibStub = function(name)
+					if name == "LibDataBroker-1.1" then return library(name) end
+				end
+				world.titan.registry = { id = "DoctorsRaidBuffs" }
+				setfenv(assert(loadstring(scripts .. "\nreturn GenTooltipScripts")), world.env)()(world.titan)
+			end
+			tip.GetLeftLine = nil
+			tip:Hide()
+			return world.titan, tip
+		end
+
+		it("owns Titan hover explicitly and renders classic native columns even when disabled", function()
+			for _, soloDruid in ipairs({ false, true }) do
+				local world, ns = setup(nil, true, true, function(current)
+					if soloDruid then current.units.player, current.party = "DRUID", false end
+				end)
+				local button, tip = titanHover(world)
+				assert.is_function(world.objects.DoctorsRaidBuffs.OnEnter)
+				assert.is_function(world.objects.DoctorsRaidBuffs.OnLeave)
+				button:Fire("OnEnter")
+				assert.equals(button, tip:GetOwner())
+				assert.is_true(tip:IsShown())
+				assert.equals("Doctor's Raid Buffs", tip.lines[1].left)
+				assert.equals("Disabled", tip.lines[2].left)
+				local model = ns.RaidBuffAvailabilitySnapshot()
+				assert.equals(#model.available + #model.unavailable + #model.unknown, #tip.raidBuffAvailabilityRows)
+				assert.is_true(tip.raidBuffAvailabilityRows[1]:IsShown())
+				assert.is_false(ns.InitializeRaidBuffs().enabled)
+				button:Fire("OnLeave")
+				assert.is_false(tip:IsShown())
+				for _, row in ipairs(tip.raidBuffAvailabilityRows) do assert.is_false(row:IsShown()) end
+				world:tick(2)
+				assert.is_false(tip:IsShown())
+				assert.is_nil(world.casts)
+				assert.equals(0, #world.chat)
+			end
+		end)
+
+		it("shares native and secure hover through transitions, re-entry, refresh and combat", function()
+			local world, ns = setup(nil, true, false, function(current)
+				current.units.player, current.party, current.role = "DRUID", false, "HEALER"
+				current.known[9885] = true
+			end)
+			local button, tip = titanHover(world)
+			local overlay = world.named.DoctorsRaidBuffsTitanClick
+			assert.is_truthy(overlay)
+			assert.equals(overlay.nativeClick, overlay.scripts.OnClick)
+			local armed = overlay.attributes.spell1
+			for _, grouped in ipairs({ false, true }) do
+				world.party = grouped
+				ns.RefreshRaidBuffs()
+				button:Fire("OnEnter")
+				overlay:Fire("OnEnter")
+				button:Fire("OnLeave")
+				assert.equals(overlay, tip:GetOwner())
+				assert.is_true(tip:IsShown())
+				assert.matches("Mark of the Wild", tip.raidBuffAvailabilityRows[1].name.text)
+				assert.equals(grouped and "Yourself, party4 name" or "Yourself", tip.raidBuffAvailabilityRows[1].bags.text)
+				local first, count = tip.raidBuffAvailabilityRows[1], #tip.lines
+				world:tick(2)
+				assert.equals(first, tip.raidBuffAvailabilityRows[1])
+				assert.equals(count, #tip.lines)
+				assert.equals(armed, overlay.attributes.spell1)
+				overlay:Fire("OnLeave")
+				assert.is_false(tip:IsShown())
+				overlay:Fire("OnEnter")
+				assert.is_true(tip:IsShown())
+				overlay:Hide()
+				assert.is_false(tip:IsShown())
+				ns.RefreshRaidBuffs()
+				overlay:Fire("OnEnter")
+				button:Fire("OnEnter")
+				overlay:Fire("OnLeave")
+				assert.equals(button, tip:GetOwner())
+				assert.is_true(tip:IsShown())
+				button:Hide()
+				assert.is_false(tip:IsShown())
+				button:Show()
+			end
+			world.combat = true
+			button:Fire("OnEnter")
+			world:tick(2)
+			assert.is_true(tip:IsShown())
+			button:Fire("OnLeave")
+			assert.is_nil(world.casts)
+			assert.equals(0, #world.chat)
+		end)
+
+		it("shows minimal empty or unknown status without stale rows or action effects", function()
+			local world, ns = setup(nil, true)
+			local button, tip = titanHover(world)
+			button:Fire("OnEnter")
+			local rows = tip.raidBuffAvailabilityRows
+			for _, goal in ipairs(ns.RAID_BUFF_GOALS) do ns.SetRaidBuffGoalEnabled(goal.key, false) end
+			assert.equals("No tracked buffs", tip.lines[#tip.lines].left)
+			for _, row in ipairs(rows) do assert.is_false(row:IsShown()) end
+			button:Fire("OnLeave")
+			world.units.player = nil
+			button:Fire("OnEnter")
+			local text = {}
+			for _, line in ipairs(tip.lines) do text[#text + 1] = line.left end
+			assert.matches("Class: Unknown", table.concat(text, "\n"))
+			tip:SetOwner(world.env.UIParent, "ANCHOR_BOTTOM")
+			tip:ClearLines(); tip:AddLine("Other tooltip")
+			button:Fire("OnLeave")
+			world:tick(2)
+			assert.is_true(tip:IsShown())
+			assert.equals(1, #tip.lines)
+			assert.equals("Other tooltip", tip.lines[1].left)
+			assert.is_nil(world.casts)
+			assert.equals(0, #world.chat)
+		end)
+
 		it("uses the short Buffs broker label without changing off status, identity, icon or branded tooltip", function()
 			local world, ns = setup(nil, true, true)
 			local object = world.objects.DoctorsRaidBuffs

@@ -1716,6 +1716,23 @@ describe("Raid Consumables secure click contract model (not native execution)", 
 		assert.is_nil(world.named.DoctorsRaidConsumablesConfirm.attributes.type1)
 	end)
 
+	it("does not let its secure overlay intercept an overlapping Raid Buffs hover target", function()
+		local world = setup(nil, true)
+		world:add(13512, 2); world:goal("alchemy", 13512); world:refresh()
+		local overlay = world.named.DoctorsRaidConsumablesTitanClick
+		assert.is_true(overlay:IsVisible())
+		local other = world.env.CreateFrame("Button", nil, world.env.UIParent)
+		other.left, other.bottom = 100, 700; other:SetSize(160, 20)
+		world.env.TitanPanelDoctorsRaidBuffsButton = other
+		world:refresh()
+		assert.is_false(overlay:IsVisible())
+		assert.is_nil(overlay.attributes.type1)
+		world:click(); assert.is_nil(world.uses)
+		other.left = 400
+		world:refresh()
+		assert.is_true(overlay:IsVisible())
+	end)
+
 	it("cancels on combat transition with no protected mutations and requires a fresh confirmation afterward", function()
 		local world = setup(nil, true)
 		world:add(13512, 2); world:goal("alchemy", 13512); world:refresh(); world:click()
