@@ -197,6 +197,154 @@ local function assertCounts(tip, index, bags, total)
 	assert.equals(total, row.total.text)
 end
 
+describe("Raid Consumables three-state choices", function()
+	local function row(ns, id)
+		for _, entry in ipairs(ns.RaidConsumableReadiness(false).rows) do
+			if entry.id == id then return entry end
+		end
+	end
+
+	it("migrates selected, visible and discovered choices without changing enable, use or inventory", function()
+		local world, ns = setup({ raidConsumables = {
+			enabled = true, clickToUse = false, preset = "DRUID:Restoration",
+			tracked = { [21151] = true, [999123] = true },
+			discovered = { [787] = true }, cache = { bank = { [21151] = 9 } },
+		} })
+		world:refresh()
+		assert.equals("PRIMARY", ns.RaidConsumableItemState(21151))
+		assert.equals("PRIMARY", ns.RaidConsumableItemState(999123))
+		assert.equals("SECONDARY", ns.RaidConsumableItemState(787))
+		assert.equals("SECONDARY", ns.RaidConsumableItemState(13511))
+		assert.equals("My consumables", row(ns, 999123).section)
+		assert.equals("Other consumables", row(ns, 787).section)
+		assert.equals(9, row(ns, 21151).bank)
+		ns.SetRaidConsumableItemState(21151, "OFF")
+		local reopened, nextNS = setup(world.env.DoctorsTitanExtensionsCharacterDB)
+		reopened:refresh()
+		assert.equals("OFF", nextNS.RaidConsumableItemState(21151))
+		assert.is_nil(nextNS.RaidConsumableSnapshot().tracked[21151])
+		assert.is_nil(row(nextNS, 21151))
+		assert.equals("DRUID:Restoration", nextNS.InitializeRaidConsumables().preset)
+		assert.is_true(nextNS.RaidConsumableSnapshot().enabled)
+		assert.is_false(nextNS.RaidConsumableSnapshot().clickToUse)
+		assert.equals(9, nextNS.RaidConsumableSnapshot().bank[21151])
+	end)
+
+	it("demotes a primary goal to inventory and hides Off across live discovery while disabled", function()
+		local world, ns = setup(nil, true)
+		world:add(21151, 3); world:goal("alcohol", 21151); world:refresh()
+		assert.equals(1, ns.RaidConsumableSnapshot().total)
+		assert.equals("item", world.named.DoctorsRaidConsumablesTitanClick.attributes.type1)
+		local tip = tooltip(world)
+		ns.AddRaidConsumableTooltip(tip); tip:Show()
+		ns.SetRaidConsumableItemState(21151, "SECONDARY")
+		assert.equals("Other consumables", row(ns, 21151).section)
+		assert.equals("Other consumables", tip.lines[4].left)
+		assert.equals(0, ns.RaidConsumableSnapshot().total)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		assert.is_nil(world.named.DoctorsRaidConsumablesTitanClick.attributes.type1)
+		ns.SetRaidConsumableEnabled(false)
+		ns.SetRaidConsumableItemState(21151, "OFF")
+		world:event("BAG_UPDATE_DELAYED"); world:tick()
+		assert.is_nil(row(ns, 21151))
+		for _, entry in ipairs(tip.raidReadinessRows) do
+			assert.is_nil(entry.name.text:find("Item 21151", 1, true))
+		end
+		assert.is_true(ns.InitializeRaidConsumables().discovered[21151])
+		assert.equals("OFF", ns.RaidConsumableItemState(21151))
+		ns.SetRaidConsumableItemState(21151, "PRIMARY")
+		assert.equals("My consumables", row(ns, 21151).section)
+		assert.equals(3, row(ns, 21151).bags)
+		assert.is_false(ns.RaidConsumableSnapshot().enabled)
+	end)
+
+	it("does not let an undiscovered equivalent revive Off, but retains a chosen equivalent row", function()
+		local world, ns = setup()
+		ns.SetRaidConsumableItemState(13928, "OFF")
+		assert.is_nil(row(ns, 13928))
+		world:add(287974, 2); world:refresh()
+		assert.equals("Other consumables", row(ns, 13928).section)
+		ns.SetRaidConsumableItemState(287974, "PRIMARY")
+		assert.equals("My consumables", row(ns, 13928).section)
+		ns.SetRaidConsumableItemState(287974, "OFF")
+		assert.is_nil(row(ns, 13928))
+	end)
+
+	it("pools both rune counts by highest state and hides only when both are Off", function()
+		local world, ns = setup({ raidConsumables = {
+			cache = { bank = { [20520] = 4, [12662] = 5 } },
+		} })
+		world:add(20520, 2); world:add(12662, 3); world:refresh()
+		ns.SetRaidConsumableItemState(20520, "OFF")
+		assert.equals("Other consumables", row(ns, 12662).section)
+		ns.SetRaidConsumableItemState(12662, "PRIMARY")
+		assert.equals("My consumables", row(ns, 12662).section)
+		assert.equals(5, row(ns, 12662).bags); assert.equals(9, row(ns, 12662).bank)
+		assert.equals(0, ns.RaidConsumableSnapshot().total)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		ns.SetRaidConsumableItemState(12662, "OFF")
+		assert.is_nil(row(ns, 12662))
+		ns.SetRaidConsumableItemState(20520, "PRIMARY")
+		assert.equals("My consumables", row(ns, 12662).section)
+		assert.equals(5, row(ns, 12662).bags)
+	end)
+
+	it("keeps reagent states inventory-only and hides explicit Off through spell refresh", function()
+		local world, ns = setup()
+		world.env.UnitClass = function() return "Druid", "DRUID" end
+		world.env.C_SpellBook = { IsSpellKnown = function(id) return id == 20748 end }
+		world:add(17038, 2); world:refresh()
+		assert.equals("Other consumables", row(ns, 17038).section)
+		ns.SetRaidConsumableItemState(17038, "PRIMARY")
+		assert.equals("My consumables", row(ns, 17038).section)
+		assert.equals(0, ns.RaidConsumableSnapshot().total)
+		assert.is_nil(ns.RaidConsumableSnapshot().action)
+		ns.SetRaidConsumableItemState(17038, "SECONDARY")
+		assert.equals("Other consumables", row(ns, 17038).section)
+		ns.SetRaidConsumableItemState(17038, "OFF")
+		world:event("SPELLS_CHANGED"); world:tick()
+		assert.is_nil(row(ns, 17038))
+		local visible = {}
+		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do visible[id] = true end
+		assert.is_true(visible[17038])
+	end)
+
+	it("replaces states only after valid preset confirmation without enabling consumption", function()
+		local _, ns = setup({ raidConsumables = {
+			enabled = false, clickToUse = false,
+			itemStates = { [13511] = "OFF", [787] = "PRIMARY", [13444] = "OFF" },
+		} })
+		ns.RequestRaidConsumablePreset("DRUID:Restoration")
+		assert.is_false(ns.ConfirmRaidConsumablePreset(false))
+		assert.equals("OFF", ns.RaidConsumableItemState(13511))
+		ns.RequestRaidConsumablePreset("DRUID:Restoration")
+		ns.SetRaidConsumableItemState(787, "SECONDARY")
+		assert.is_false(ns.ConfirmRaidConsumablePreset(true))
+		assert.equals("OFF", ns.RaidConsumableItemState(13444))
+		ns.RequestRaidConsumablePreset("DRUID:Restoration")
+		assert.is_true(ns.ConfirmRaidConsumablePreset(true))
+		assert.equals("PRIMARY", ns.RaidConsumableItemState(13511))
+		assert.equals("SECONDARY", ns.RaidConsumableItemState(787))
+		assert.equals("SECONDARY", ns.RaidConsumableItemState(13444))
+		assert.is_false(ns.RaidConsumableSnapshot().enabled)
+		assert.is_false(ns.RaidConsumableSnapshot().clickToUse)
+	end)
+
+	it("cancels a pending secure flask confirmation immediately on Secondary or Off", function()
+		for _, value in ipairs({ "SECONDARY", "OFF" }) do
+			local world, ns = setup(nil, true)
+			world:add(13512, 2); world:goal("alchemy", 13512); world:refresh(); world:click()
+			assert.is_true(world.named.DoctorsRaidConsumablesConfirmation:IsVisible())
+			ns.SetRaidConsumableItemState(13512, value)
+			assert.is_false(world.named.DoctorsRaidConsumablesConfirmation:IsVisible())
+			assert.is_nil(world.named.DoctorsRaidConsumablesConfirm.attributes.type1)
+			assert.is_nil(ns.RaidConsumableSnapshot().action)
+			world:click("DoctorsRaidConsumablesConfirm")
+			assert.is_nil(world.uses)
+		end
+	end)
+end)
+
 describe("Raid Consumables hover sections", function()
 	it("keeps unchecked high-end elixirs below an empty personal selection", function()
 		local world, ns = setup({ raidConsumables = {
@@ -1944,6 +2092,8 @@ describe("Current-class raid reagent inventory", function()
 		assert.same({ 17034 }, reagentIDs(ns))
 		ns.SetRaidConsumableTracked(17034, false)
 		spells(world, "HUNTER", {})
+		assert.same({ 17034 }, reagentIDs(ns))
+		ns.SetRaidConsumableItemState(17034, "OFF")
 		assert.same({}, reagentIDs(ns))
 	end)
 

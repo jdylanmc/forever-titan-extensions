@@ -37,8 +37,8 @@ local function preset(class, spec, base, core, optional, note)
 	append(result.optional, optional)
 	ns.RAID_CONSUMABLE_PRESETS[#ns.RAID_CONSUMABLE_PRESETS + 1] = result
 end
-local melee = "Grizzly core; Mongoose optional. If both are checked, overlapping elixir goals pause (stacking unverified)."
-local tank = "Phalanx core. Fortitude / Defense are unchecked alternatives, not additions to Phalanx."
+local melee = "Grizzly core; Mongoose optional. If both are Primary, overlapping elixir goals pause (stacking unverified)."
+local tank = "Phalanx core. Fortitude / Defense are Secondary alternatives, not additions to Phalanx."
 preset("WARRIOR", "Arms", "strength", nil, { 13442, 18262, 12404 }, melee)
 preset("WARRIOR", "Fury", "strength", nil, { 13442, 18262, 12404 }, melee)
 preset("WARRIOR", "Protection", "tank", nil, { 250351, 13442, 9088 }, tank)

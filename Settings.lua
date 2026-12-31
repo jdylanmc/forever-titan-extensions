@@ -41,7 +41,7 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 	end
 	local enabled = checkbox("RaidConsumablesEnabled", "Enable Raid Consumables",
 		function(self) ns.SetRaidConsumableEnabled(self:GetChecked() == true) end)
-	help(enabled.object, "Per character; off by default. Track checked items in bags and the cached character bank.")
+	help(enabled.object, "Per character; off by default. Only Primary items affect readiness and optional use.")
 	items[#items + 1] = enabled
 	local clickToUse = checkbox("RaidConsumablesClickToUse", "Left-click uses consumables", function(self)
 		ns.SetRaidConsumableClickToUse(self:GetChecked() == true)
@@ -93,6 +93,7 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 	apply:SetScript("OnClick", function() if selectedPreset then ns.RequestRaidConsumablePreset(selectedPreset.key) end end)
 	items[#items + 1] = { object = apply }
 	local status = label("")
+	label("Primary: above divider, compatible readiness / optional use. Secondary: below divider, inventory only. Off: hidden.")
 	local fixedCount = #items
 	function panel:Layout(width)
 		self:SetWidth(width)
@@ -106,8 +107,8 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 				object:SetWidth(math.max(1, width))
 				height = object:GetStringHeight()
 			elseif item.caption then
-				item.caption:SetWidth(math.max(1, width - 32))
-				height = math.max(height, item.caption:GetStringHeight() + 4)
+				item.caption:SetWidth(math.max(1, width - (item.stateControl and 0 or 32)))
+				height = math.max(height, item.caption:GetStringHeight() + (item.stateControl and 34 or 4))
 			else object:SetWidth(math.max(1, math.min(340, width))) end
 			y = y + height + 12
 		end
@@ -128,7 +129,7 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		classControl:OverrideText(selectedClass)
 		specControl:OverrideText(selectedPreset and selectedPreset.spec or "Select spec")
 		apply:SetEnabled(not InCombatLockdown())
-		help(apply, "Confirmed replacement checks core items only; optional choices remain unchecked. Enable is unchanged."
+		help(apply, "Confirmed replacement makes core items Primary and all others Secondary, including Off. Enable and click-to-use are unchanged."
 			.. (selectedPreset and selectedPreset.note and ("\n" .. selectedPreset.note) or ""))
 		status:SetText(not state and "Unavailable" or (state.enabled and "" or "Off — ")
 			.. (state.total == 0 and "No automatic goals"
@@ -145,25 +146,40 @@ function ns.CreateRaidConsumableSettings(parent, prefix)
 		for index = #items, fixedCount + 1, -1 do items[index] = nil end
 		for _, id in ipairs(ns.RaidConsumableVisibleIDs()) do
 			if not rows[id] then
-				rows[id] = checkbox("RaidConsumable" .. id, "", function(control)
-					ns.SetRaidConsumableTracked(id, control:GetChecked() == true)
+				local control = CreateFrame("DropdownButton", prefix .. "RaidConsumable" .. id,
+					panel, "WowStyle1DropdownTemplate")
+				control:SetSize(180, 26)
+				local caption = control:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+				caption:SetPoint("TOPLEFT", control, "TOPLEFT", 0, -30)
+				caption:SetJustifyH("LEFT")
+				caption:SetNonSpaceWrap(true)
+				control:SetupMenu(function(_, root)
+					for _, choice in ipairs({ { "PRIMARY", "Primary" }, { "SECONDARY", "Secondary" }, { "OFF", "Off" } }) do
+						local value = choice[1]
+						root:CreateRadio(choice[2], function() return ns.RaidConsumableItemState(id) == value end,
+							function() ns.SetRaidConsumableItemState(id, value) end)
+					end
 				end)
+				rows[id] = { object = control, caption = caption, stateControl = true }
 			end
 			local row, item = rows[id], ns.RAID_CONSUMABLES[id]
-			local inventoryOnly = not item.goal or state and state.inventoryOnly[id]
+			local inventoryOnly = ns.RaidConsumableItemState(id) ~= "PRIMARY"
+				or not item.goal or state and state.inventoryOnly[id]
 			local bags, bank = state and state.bags[id], state and state.bank[id]
 			row.caption:SetText(ns.RaidConsumableItemName(id)
 				.. (tiers[id] and (" [" .. tiers[id] .. "]") or "")
 				.. (inventoryOnly and " [inventory only]" or "")
 				.. " — bags " .. (bags or "?") .. " / bank " .. (bank or "?")
 				.. " / total " .. (bags ~= nil and bank ~= nil and bags + bank or "?"))
-			help(row.object, "Unknown counts are not zero; cached bank stock cannot be consumed."
+			help(row.object, "Primary: above divider, compatible goals and optional use. Secondary: inventory below divider. Off: hidden."
+				.. "\nUnknown counts are not zero; cached bank stock cannot be consumed."
 				.. (item.goal == "flask" and "\nEvery flask requires a separate consumption confirmation."
 					or "\nOne carried missing-goal item per Titan click, outside combat.")
 				.. (inventoryOnly and "\nInventory-only items do not affect buff goals or automatic use." or "")
 				.. (state and state.inventoryOnly[id] and ("\n" .. state.inventoryOnly[id]) or "")
 				.. "\nChoose one flask, food or alcohol alternative; overlapping elixir groups pause automatic handling.")
-			row.object:SetChecked(state and state.tracked[id] == true)
+			local value = ns.RaidConsumableItemState(id)
+			row.object:OverrideText(value == "PRIMARY" and "Primary" or value == "OFF" and "Off" or "Secondary")
 			row.object:SetEnabled(not InCombatLockdown())
 			row.object:Show()
 			items[#items + 1] = row

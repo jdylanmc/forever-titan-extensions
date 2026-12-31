@@ -59,7 +59,7 @@ No additional account-bound Rumsey item ID has been verified; no name-based
 pooling or speculative variant IDs are added.
 
 **Lesser Mana Oil (20747)** is a separate curated inventory-only weapon row
-and an unchecked healer-profile option, including Druid / Shaman Restoration.
+and a Secondary healer-profile option, including Druid / Shaman Restoration.
 Its [Forever item tooltip](https://nether.wowhead.com/forever/tooltip/item/20747)
 and [use effect 25120](https://nether.wowhead.com/forever/tooltip/spell/25120)
 verify +10 mana every 5 seconds and up to +20 healing, applied to a weapon for
@@ -70,31 +70,35 @@ Brilliant Mana Oil; it adds no player-aura goal or automatic use.
 
 ## Configure
 
-- Check items directly in the flat **My Raid Consumables** checklist. The tab's
-  native scroll frame contains the checklist, counts and class/spec controls.
-  Uncheck any item to remove its tracking and automatic goal. No item-category
-  submenus or hidden item-enable controls.
+- Choose **Primary**, **Secondary** or **Off** in each item's native dropdown.
+  Primary appears above the hover divider and affects compatible readiness
+  goals and existing optional click-to-use. Secondary appears below, inventory
+  only. Off is hidden from hover and excluded from goals/actions. All choices
+  remain in settings, including Off, so they can be reenabled.
+  The tab's native scroll frame contains item states, counts and class/spec
+  controls. Changing states never enables the plugin or consumption.
 - Initial choices are curated from the [Skycoach list](https://skycoach.gg/blog/wow-forever/articles/best-consumables),
   not the full restorative-food catalog. The commercial guide supplies names
   and role recommendations, not verified IDs or authoritative mechanics.
   Known supported bag items become additional visible choices after a complete
-  successful bag scan. Discovery does **not** check them. Discoveries remain
-  visible across depletion, unchecking and reload. Unknown bag items / loot
+  successful bag scan. New discoveries default to Secondary; discovery never
+  overrides explicit Off. Choices persist across depletion, events and reload.
+  Unknown bag items / loot
   are not added. Character-bank scans update counts, not discoveries.
-- Flask, food and alcohol are independent slots. **Any checked alternative**
+- Flask, food and alcohol are independent slots. **Any Primary alternative**
   satisfies its slot. Only one flask goal exists; a flask and an elixir are
   not alternatives to one another.
 - Verified elixir auras have separate goals. Conservative safety groups pause
-  every overlapping checked elixir as **inventory only**, removing those goals
+  every overlapping Primary elixir as **inventory only**, removing those goals
   from the percentage and automatic choices. E.g. Grizzly + Mongoose (crit),
-  or Phalanx + Fortitude / Defense. Uncheck alternatives to resume.
+  or Phalanx + Fortitude / Defense. Demote alternatives to resume.
   Non-overlapping Fortitude and Defense have separate goals. This is a product
   safeguard, **not a verified statement of Forever stacking**. Primary tooltips
   verify effects and aura IDs, but not the detailed elixir stacking matrix.
   No buff cancellation or speculative aura-name matching.
 - Equivalent items with the same verified granted aura satisfy **one** goal.
-  When a slot is missing, currently usable checked carried non-flasks are chosen
-  before flasks, then the lowest item ID within that preference. No unchecked
+  When a slot is missing, currently usable Primary carried non-flasks are chosen
+  before flasks, then the lowest item ID within that preference. No Secondary or Off
   item is enabled or consumed. Hover priority does not change this click order.
 - Potions, runes, utility, weapon items, Juju, Dragonbreath Chili, Wicked Smoothie
   and unverified/class-buff-overlapping effects are **inventory-only**.
@@ -112,21 +116,26 @@ No class-buff requests or announcements are included.
 
 ### Existing settings
 
-Checklist version 2 retains previous selections (including selected legacy
-foods hidden from the curated base), enable and inventory cache. Unsupported
-integer-ID legacy selections are visible and inventory-only so you can uncheck
-them; no effect is inferred. Old selected `alchemy` goals migrate to their
-actual flask/elixir item. Version-1 checklists never reimport stale old goals.
-Versioned migration cannot re-enable an unchecked legacy goal after reload.
+Previous selected items become Primary, including legacy foods hidden from the
+curated base. Previously unselected visible items become Secondary. Enable,
+explicit click-to-use off, preset, discoveries and inventory cache are retained.
+`itemStates` stores explicit `PRIMARY`, `SECONDARY` and `OFF` choices;
+`tracked` remains the Primary-only compatibility view for goals/actions.
+Unsupported integer-ID selections remain inventory-only; no effect is inferred.
+Old selected `alchemy` goals still migrate to their actual flask/elixir item.
+Versioned checklists never reimport stale old goals. Explicit item states win
+over stale tracking on login; Off cannot be reenabled by discovery or refresh.
 
 ### Class / spec presets
 
 Choose class and spec, then **Review preset replacement...**. The confirmation
-names the checked core, unchecked optional/situational choices and evidence
-limitations. **Replace checked items** replaces the entire selection; Cancel
+names the Primary core, Secondary optional/situational choices and evidence
+limitations. **Replace item states** replaces the entire selection; Cancel
 changes nothing. It never enables the plugin, removes discoveries or wipes
-quantity caches. Existing selected legacy items remain visible unchecked after
-replacement. Edits/combat invalidate pending confirmation. Edit any checkbox
+quantity caches or changes click-to-use. Core items become Primary; all other
+entries become Secondary, including previously Off choices, as stated in the
+confirmation. Existing legacy choices remain in settings after replacement.
+Edits/combat invalidate pending confirmation. Edit any item state
 afterward; a preset is not a continuously enforced profile.
 
 All nine classes have explicit spec choices, including Fury vs Protection,
@@ -136,7 +145,7 @@ independently verified per-spec builds**. Hunter and rogue variants share their
 role baseline; Arms/Fury share Strength recommendations. Demonology's school
 is unverified, so school elixirs stay optional.
 
-| Recommendation baseline | Core checked | Examples left optional |
+| Recommendation baseline | Core Primary | Examples left Secondary |
 | --- | --- | --- |
 | Strength melee | Grizzly, Steaming Stag Steak, Rumsey Rum | Mongoose, flask choice, damage potions, weapon items |
 | Agility / Hunter | Mongoose, Grilled Squid, Rumsey Rum | Grizzly, Juju / Firewater, potions, weapon items |
@@ -147,7 +156,7 @@ is unverified, so school elixirs stay optional.
 Shadow priest / explicit Shadow warlock add Shadow Power to core; Elemental /
 Balance add Nature Power. Fire (+10) and Frost (+15) elixirs remain optional;
 21546 is **Holy**, not Fire. Retribution leaves Supreme Power vs Titans to the
-user. Natural flasks are always situational / unchecked: +30 Stamina everywhere,
+user. Natural flasks are always situational / Secondary: +30 Stamina everywhere,
 extra bonus only in Mount Hyjal, Hyjal Summit and Barrow Deeps, not Onyxia.
 Natural Swiftness uses spell **1293743**, whose tooltip name is misleading.
 
@@ -162,8 +171,8 @@ separately verified item, not a guessed alias.
 Verified account-bound Grilled Squid (287974), Free Action Potion (287976) and
 Elemental Sharpening Stone (287980) are discovery-only extras. Copies have the
 same primary use-spells/effects as 13928 / 5634 / 18262. Grilled Squid shares
-one aura goal; all item quantities remain separate, and only checked IDs can
-be consumed. Copies are not automatically checked by a preset.
+one aura goal; all item quantities remain separate, and only Primary IDs can
+be consumed. Copies are not automatically made Primary by a preset.
 
 ## Percentage and inventory
 
@@ -176,16 +185,19 @@ alternative is active. Unknown auras disable consumption. Permanent readable
 auras count as active when every selected alternative is readable.
 Expiry is checked against the native expiration time, not a local timer.
 
-Hover is a stock check, including while **off** or with no checked items.
-**My consumables** contains only items checked in **My Raid Consumables**,
+Hover is a stock check, including while the plugin is **disabled** or with no Primary items.
+**My consumables** contains only Primary items,
 including choices from a confirmed preset replacement. **Other consumables**
-contains all remaining existing curated, discovered and class/spec readiness
-items, including unchecked **Mongoose (13452)** and **Grizzly (250351)** for
-Restoration. Current-class reagents appear below unless explicitly checked
-through the same checklist. No automatic recommendations appear above the
+contains Secondary curated, discovered and class/spec readiness
+items, including **Mongoose (13452)** and **Grizzly (250351)** for
+Restoration unless manually changed. Off items do not appear in hover.
+Current-class reagents use the same states, but always remain inventory-only.
+No automatic recommendations appear above the
 divider. An empty selection keeps the My consumables heading with no rows.
-Checkbox changes immediately redraw an open hover without changing counts,
-other choices, enable, consumption or percentage. Native specialization names
+State changes immediately redraw an open hover without changing counts,
+other choices, enable or click-to-use. Demoting a Primary removes its goal
+and immediately invalidates its secure action or pending flask confirmation.
+Native specialization names
 select the profile; Feral uses the native tank/damage role. Unread specialization
 can use an explicitly saved same-class profile;
 otherwise retained selections, curated items and discoveries appear. Destruction shows school options
@@ -206,15 +218,18 @@ keeps the full item name in the readiness model.
 Each name has an inline native item icon, using the native icon lookup or cached
 item artwork; unavailable artwork uses the existing question-mark icon.
 No count-column headers, item tags, profile summary or footer appear.
-Each canonical item appears once across both sections. Either selected rune
-puts the single combined **Runes** row above the divider while counting both
-physical items. Checked legacy or unsupported selections stay above too.
+Each canonical item appears once across both sections. Either Primary rune
+puts the single combined **Runes** row above the divider; otherwise either
+Secondary rune puts it below. Both Off hides it. Counts still include both
+physical items. Other equivalent rows follow the highest state of visible
+choices; an undiscovered equivalent cannot revive an Off row.
+Primary legacy or unsupported selections stay above too.
 Class-buff overlap metadata does not determine section membership.
-This is a read-only display partition: it never checks, unchecks,
+This is a read-only display partition: it never changes item states,
 deletes or consumes an item, and never changes with group composition.
 
-**Elixir of Greater Intellect (9179)** stays in **My consumables** when checked,
-even without a mage; otherwise it appears in **Other consumables**. Its
+**Elixir of Greater Intellect (9179)** stays in **My consumables** when Primary,
+even without a mage; Secondary puts it below and Off hides it. Its
 [Forever item tooltip](https://nether.wowhead.com/forever/tooltip/item/9179)
 gives only +25 Intellect for one hour; the
 [Arcane Intellect tooltip (10157)](https://nether.wowhead.com/forever/tooltip/spell/10157)
@@ -227,7 +242,7 @@ evidence. **Elixir of Greater Spirit (250347)** gives
 [only +18 Spirit](https://nether.wowhead.com/forever/tooltip/item/250347), and
 [Divine Spirit (27841)](https://nether.wowhead.com/forever/tooltip/spell/27841)
 gives +40 Spirit, but matching stats alone do not verify non-stacking. Greater
-Spirit follows the same checked-item partition, not a non-stacking claim.
+Spirit follows the same item-state partition, not a non-stacking claim.
 **Elixir of Sages (250338)** gives
 [+25 Spirit and +2% critical hit chance](https://nether.wowhead.com/forever/tooltip/item/250338);
 its extra bonus may remain useful. Sages, Owl, Cunning and other unknown or
@@ -239,9 +254,9 @@ The single `RAID_ENDGAME_ELIXIRS` display set uses existing curated guide record
 Phalanx, Greater Fortitude, Greater Defense, Grizzly, Mongoose, Cunning, Winterfall
 Firewater, Greater Arcane, Owl, Sages, Greater Cleric's, Greater Mageblood, Wicked
 Regeneration, Shadow / Nature / Frost / Fire / Holy Power and Gift of Arthas.
-Existing Juju and Distilled Firewater rows follow the checked-item partition.
+Existing Juju and Distilled Firewater rows follow the item-state partition.
 The hover does not add the full low-level food catalog and does not
-modify role preset replacements, goals, checked items or automatic actions.
+modify role preset replacements, goals, item states or automatic actions.
 
 [Mongoose's primary tooltip](https://nether.wowhead.com/forever/tooltip/item/13452)
 verifies +25 Agility and +2% critical hit chance;
@@ -251,8 +266,8 @@ verifies +25 Strength and +2% critical hit chance. Existing weaker
 [Greater Strength (9206)](https://nether.wowhead.com/forever/tooltip/item/9206)
 provide +25 of their stat without that extra bonus. They are retained as
 inventory-only supported legacy selections, not recommended or automatically
-checked. Selected weaker elixirs appear in **My consumables**; after unchecking,
-retained discoveries remain in **Other consumables** and in settings.
+made Primary. Primary weaker elixirs appear in **My consumables**; Secondary
+puts them below and Off hides them. Their settings controls remain available.
 
 Within each section, priority is
 flasks, elixirs, food, alcohol, potions, runes, utility, then weapon oils/stones.
@@ -267,9 +282,9 @@ Verified account-bound copies share one row and their physical stacks are
 summed once. Other foods sharing an aura are not combined into one stock count.
 Dark Rune (20520) and Demonic Rune (12662) instead share one **Runes** row
 at the existing rune priority and earliest applicable preset position.
-If either is recommended or selected, both items' carried and character-bank
-stock count once, irrespective of binding or which item is checked. The existing
-scanner already caches both catalog items without checking either. No verified
+Unless both are Off, both items' carried and character-bank
+stock count once, irrespective of binding or which item is Primary. The existing
+scanner already caches both catalog items without selecting either. No verified
 account-bound rune copies exist in this catalog. The row uses Demonic Rune's
 native icon with the existing artwork fallback; individual item settings and
 inventory-only behavior are unchanged.
@@ -398,7 +413,7 @@ informs conservative exclusions only; it is not primary proof.
 Flask item text explicitly says one flask at a time. Food, alcohol, disjoint
 elixirs and class-buff stacking combinations still need live acceptance for
 the selected character. Equivalence means identical verified aura identity,
-not equal potency; the aura cannot identify which food supplied it. An unchecked
+not equal potency; the aura cannot identify which food supplied it. A non-Primary
 active buff does not satisfy a slot. No buff cancellation API is called.
 Season of Discovery-only duplicates 223913 / 223912 are excluded.
 
@@ -413,14 +428,15 @@ Before calling this ready in game, independently review and install the
 integrated candidate. Then:
 
 1. Right-click the Raid Consumables Titan entry: its dedicated tab opens.
-   Check / uncheck items directly; inspect flat native scrolling and counts.
-   Confirm supported bag discoveries remain visible unchecked after reload;
-   unknown loot is absent. Check retained legacy selections can be unchecked.
+   Choose Primary / Secondary / Off directly; inspect native scrolling and counts.
+   Confirm Primary above the divider, Secondary below, and Off hidden but still
+   editable in settings after reload. Confirm discovery does not override Off;
+   unknown loot is absent. Check retained legacy choices can be demoted or hidden.
 2. Confirm 0%, partial percentage and 100% with actual aura gains/expiry.
 3. Confirm bank-only goals count but cannot consume; open/close/reload the bank
    and inspect known quantities and `?` for unread counts. While off with no selections,
    verify the current class/spec stock rows still appear, one line per item.
-   Check `Item name    X (y)` alignment, zero counts, no tags/prose, no wrapping/overlap and
+   Check `Item name    X [Y]` alignment, zero counts, no tags/prose, no wrapping/overlap and
    tooltip height at your UI scale; bag changes should refresh an open hover.
 4. Click a flask: no consumption until the separate confirmation click.
    Cancel, change counts/slot/settings, enter combat, and confirm nothing is spent.
@@ -428,7 +444,8 @@ integrated candidate. Then:
 6. Check native errors/taint logs and unchanged Best Food/Water, other plugins,
    user macros, key bindings and native item choice.
 7. Preview class/spec presets, Cancel (no changes), then confirm replacement.
-   Only core is checked, enable unchanged; optional choices remain editable.
+   Only core is Primary, other entries (including Off) are Secondary,
+   and enable / click-to-use are unchanged; all choices remain editable.
    Test live layout / scroll / hitboxes at your UI scale.
 8. Independently verify real elixir aura IDs and stacking with a flask, food,
    alcohol and raid class buffs. Do not interpret safety-group labels as proven

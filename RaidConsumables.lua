@@ -38,7 +38,7 @@ function ns.InitializeRaidConsumables()
 		if not integer(id) or id == 0 or value ~= true then config.tracked[id] = nil
 		elseif not ns.RAID_CONSUMABLES[id] then
 			ns.RAID_CONSUMABLES[id] = { name = "item:" .. id, group = "utility",
-				note = "Inventory only: unsupported legacy selection; uncheck to remove." }
+				note = "Inventory only: unsupported legacy selection; set Off to hide." }
 		end
 	end
 	-- Legacy goals explicitly selected their items, even without a tracking entry.
@@ -52,6 +52,23 @@ function ns.InitializeRaidConsumables()
 		end
 	end
 	config.goals, config.checklistVersion = nil, 2
+	if type(config.itemStates) ~= "table" then config.itemStates = {} end
+	for id, value in pairs(config.itemStates) do
+		if not integer(id) or id == 0 or (value ~= "PRIMARY" and value ~= "SECONDARY" and value ~= "OFF") then
+			config.itemStates[id] = nil
+		elseif not ns.RAID_CONSUMABLES[id] then
+			ns.RAID_CONSUMABLES[id] = { name = "item:" .. id, group = "utility",
+				note = "Inventory only: unsupported legacy selection; set Off to hide." }
+		end
+	end
+	for id in pairs(config.tracked) do
+		if not config.itemStates[id] then config.itemStates[id] = "PRIMARY" end
+	end
+	-- Keep the existing goal/action pipeline primary-only; explicit states win on reload.
+	config.tracked = {}
+	for id, value in pairs(config.itemStates) do
+		if value == "PRIMARY" then config.tracked[id] = true end
+	end
 	if type(config.discovered) ~= "table" then config.discovered = {} end
 	for id, value in pairs(config.discovered) do
 		if not integer(id) or not ns.RAID_CONSUMABLES[id] or value ~= true then config.discovered[id] = nil end
@@ -71,6 +88,11 @@ function ns.InitializeRaidConsumables()
 		config.discoveryVersion = 1
 	end
 	return config
+end
+
+function ns.RaidConsumableItemState(id)
+	if not ns.InitializeRaidConsumables() then return "SECONDARY" end
+	return config.itemStates[id] or "SECONDARY"
 end
 
 local function selectedGoals()
@@ -105,7 +127,7 @@ local function selectedGoals()
 	for id in pairs(config.tracked) do
 		local item = ns.RAID_CONSUMABLES[id]
 		if overlapping[id] then
-			inventoryOnly[id] = "Inventory only: overlapping elixir safety groups; stacking unverified. Uncheck alternatives."
+			inventoryOnly[id] = "Inventory only: overlapping elixir safety groups; stacking unverified. Demote alternatives."
 		elseif not item.reagent and item.group == "elixir" and item.goal and item.aura then
 			if not elixirs[item.goal] then elixirs[item.goal] = {}; keys[#keys + 1] = item.goal end
 			local ids = elixirs[item.goal]
@@ -328,7 +350,8 @@ function ns.RaidConsumableSnapshot(immediate)
 	local state = { enabled = config.enabled, clickToUse = config.clickToUse, goals = {}, total = 0, active = 0, unknown = 0,
 		inventoryAvailable = inventoryAvailable, bags = cache.bags, bank = cache.bank,
 		bagsAt = cache.bagsAt, bankAt = cache.bankAt, bagFresh = bagFresh, bankFresh = bankFresh,
-		bankOpen = bankOpen, tracked = config.tracked, discovered = config.discovered, revision = revision }
+		bankOpen = bankOpen, tracked = config.tracked, itemStates = config.itemStates,
+		discovered = config.discovered, revision = revision }
 	local goals, inventoryOnly = selectedGoals()
 	state.inventoryOnly = inventoryOnly
 	for _, goal in ipairs(goals) do
@@ -381,13 +404,20 @@ function ns.SetRaidConsumableClickToUse(value)
 	return true
 end
 
-function ns.SetRaidConsumableTracked(id, value)
+function ns.SetRaidConsumableItemState(id, value)
 	if not ns.InitializeRaidConsumables() or not integer(id) or not ns.RAID_CONSUMABLES[id]
-		or type(value) ~= "boolean" or InCombatLockdown() then return false end
-	config.tracked[id], revision = value or nil, revision + 1
+		or (value ~= "PRIMARY" and value ~= "SECONDARY" and value ~= "OFF")
+		or InCombatLockdown() then return false end
+	config.itemStates[id] = value
+	config.tracked[id], revision = value == "PRIMARY" or nil, revision + 1
 	config.discovered[id] = true
 	ns.RefreshRaidConsumables()
 	return true
+end
+
+function ns.SetRaidConsumableTracked(id, value)
+	if type(value) ~= "boolean" then return false end
+	return ns.SetRaidConsumableItemState(id, value and "PRIMARY" or "SECONDARY")
 end
 
 local function itemName(id)
@@ -402,7 +432,7 @@ function ns.RaidConsumableVisibleIDs()
 	local reagents = ns.CurrentRaidReagents and ns.CurrentRaidReagents() or {}
 	local ids = {}
 	for id, item in pairs(ns.RAID_CONSUMABLES) do
-		if config.tracked[id] or item.reagent and reagents[id]
+		if config.itemStates[id] or item.reagent and reagents[id]
 			or not item.reagent and (item.curated or config.discovered[id]) then
 			ids[#ids + 1] = id
 		end
@@ -481,17 +511,27 @@ function ns.RaidConsumableReadiness(immediate)
 	local state = ns.RaidConsumableSnapshot(immediate)
 	if not state then return end
 	local preset, profile = currentPreset()
-	local tiers, order, rows, selected = {}, {}, {}, {}
+	local tiers, order, rows, selected, visible, presetIDs = {}, {}, {}, {}, {}, {}
 	if preset then
 		local rank = 0
 		for _, tier in ipairs({ "core", "optional", "situational" }) do
 			for _, id in ipairs(preset[tier]) do
+				presetIDs[id] = true
 				id = readinessID(id)
 				if not tiers[id] then
 					rank = rank + 1
 					tiers[id], order[id] = tier, rank
 				end
 			end
+		end
+	end
+	for id, item in pairs(ns.RAID_CONSUMABLES) do
+		if item.curated or state.discovered[id] or state.itemStates[id] or presetIDs[id]
+			or ns.RAID_ENDGAME_ELIXIRS[id] or id == 12662 or id == 20520 then
+			local base = readinessID(id)
+			local value = ns.RaidConsumableItemState(id)
+			if value ~= "OFF" then visible[base] = true end
+			if value == "PRIMARY" then selected[base] = true end
 		end
 	end
 	for id in pairs(ns.RAID_ENDGAME_ELIXIRS) do
@@ -522,7 +562,7 @@ function ns.RaidConsumableReadiness(immediate)
 		end
 		row.stock = row.bags == nil and "unknown" or row.bags > 0 and "stocked"
 			or row.bank == nil and "bank unknown" or row.bank > 0 and "bank only" or "missing"
-		rows[#rows + 1] = row
+		if visible[id] then rows[#rows + 1] = row end
 	end
 	table.sort(rows, function(a, b)
 		if priorities[a.group] ~= priorities[b.group] then return priorities[a.group] < priorities[b.group] end
@@ -532,16 +572,18 @@ function ns.RaidConsumableReadiness(immediate)
 	end)
 	local reagents, reagentStatus = {}, "Reagent catalogue unavailable"
 	if ns.CurrentRaidReagents then reagents, reagentStatus = ns.CurrentRaidReagents() end
-	for id in pairs(state.tracked) do
+	for id in pairs(state.itemStates) do
 		if ns.RAID_CONSUMABLES[id].reagent then reagents[id] = true end
 	end
 	local reagentRows = {}
 	for id in pairs(reagents) do
 		local bags, bank = state.bags[id], state.bank[id]
-		reagentRows[#reagentRows + 1] = { id = id, name = itemName(id), group = "reagent",
-			tier = state.tracked[id] and "selected" or "recommended", bags = bags, bank = bank,
-			stock = bags == nil and "unknown" or bags > 0 and "stocked"
-				or bank == nil and "bank unknown" or bank > 0 and "bank only" or "missing" }
+		if ns.RaidConsumableItemState(id) ~= "OFF" then
+			reagentRows[#reagentRows + 1] = { id = id, name = itemName(id), group = "reagent",
+				tier = state.tracked[id] and "selected" or "recommended", bags = bags, bank = bank,
+				stock = bags == nil and "unknown" or bags > 0 and "stocked"
+					or bank == nil and "bank unknown" or bank > 0 and "bank only" or "missing" }
+		end
 	end
 	table.sort(reagentRows, function(a, b)
 		if a.name ~= b.name then return a.name < b.name end
@@ -645,8 +687,10 @@ function ns.ConfirmRaidConsumablePreset(accepted)
 		if not ns.RAID_CONSUMABLES[id] then return false end
 		tracked[id] = true
 	end
-	-- Retain old hidden selections as visible unchecked entries after explicit replacement.
+	-- Explicit replacement demotes previous choices, including Off, without losing inventory.
 	for id in pairs(config.tracked) do config.discovered[id] = true end
+	for id in pairs(config.itemStates) do config.itemStates[id] = "SECONDARY" end
+	for id in pairs(tracked) do config.itemStates[id] = "PRIMARY" end
 	config.tracked, config.preset, revision = tracked, pending.preset.key, revision + 1
 	ns.RefreshRaidConsumables()
 	return true
@@ -676,7 +720,7 @@ function ns.RequestRaidConsumablePreset(key)
 		presetText:SetPoint("TOPLEFT", presetContent, "TOPLEFT", 0, 0)
 		presetText:SetWidth(width - 48)
 		presetText:SetJustifyH("LEFT")
-		for index, label in ipairs({ "Replace checked items", "Cancel" }) do
+		for index, label in ipairs({ "Replace item states", "Cancel" }) do
 			local button = CreateFrame("Button", "DoctorsRaidConsumablesPreset" .. index,
 				presetDialog, "UIPanelButtonTemplate")
 			local buttonWidth = (width - 48) / 2
@@ -688,12 +732,12 @@ function ns.RequestRaidConsumablePreset(key)
 	end
 	presetPending = { preset = preset, revision = revision }
 	local lines = { preset.class .. " — " .. preset.spec,
-		"REPLACES all checked items after confirmation. Does NOT enable the plugin. Editable afterward.",
+		"REPLACES item states after confirmation: core becomes Primary; all others become Secondary, including Off. Does NOT enable the plugin or click-to-use. Editable afterward.",
 		preset.note }
 	for _, tier in ipairs({ "core", "optional", "situational" }) do
 		local names = {}
 		for _, id in ipairs(preset[tier]) do names[#names + 1] = itemName(id) end
-		lines[#lines + 1] = tier .. (tier == "core" and " (CHECKED): " or " (UNCHECKED): ")
+		lines[#lines + 1] = tier .. (tier == "core" and " (PRIMARY): " or " (SECONDARY): ")
 			.. table.concat(names, ", ")
 	end
 	lines[#lines + 1] = "Inventory-only items never affect percentage or automatic use. Recommendations, not proven optimal builds."

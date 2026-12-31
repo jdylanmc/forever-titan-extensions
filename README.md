@@ -12,7 +12,7 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
 - **Spec Swapping**: toggle Primary/Secondary, then optionally equip the
   destination's native equipment set after confirmed activation. Mappings are
   per character. Manual talent changes never equip gear.
-- **Doctor's Raid Consumables**: an inline curated **My Raid Consumables** checklist
+- **Doctor's Raid Consumables**: native **Primary / Secondary / Off** item controls
   in its dedicated settings tab, retained supported bag discoveries, and confirmed
   core-only class/spec preset replacements for all nine classes. Separate flask
   and safe elixir goals, grouped
@@ -58,14 +58,15 @@ Full tab names wrap into native rows to fit the settings canvas.
 Each tab scrolls independently. Reopening keeps the last tab and scroll position
 until reload; no tab selection is written to saved preferences.
 Food/water/bandage preferences remain account-wide; gear and raid settings remain
-per character. Raid Consumables contains its flat **My Raid Consumables**
-checklist, class/spec selectors and replacement preview directly in the tab.
+per character. Raid Consumables contains per-item **Primary / Secondary / Off**
+dropdowns, class/spec selectors and replacement preview directly in the tab.
 A separate **Left-click uses consumables** checkbox controls consumption without changing
-inventory tracking or checked items.
-Hover puts only checked items in **My consumables**, then a native divider and
-**Other consumables** for remaining curated/discovered stock and unselected class reagents.
-Preset apply replaces checked items only after confirmation, keeps optional and
-situational choices unchecked and does not enable the plugin.
+item states.
+Hover puts Primary items in **My consumables**, then a native divider and
+**Other consumables** for Secondary inventory. Off hides rows, not settings controls.
+Only compatible Primary items affect readiness and optional use.
+Confirmed preset replacement makes core items Primary and all others Secondary,
+including Off choices; it never enables the plugin or consumption.
 Raid Buffs contains inline enable, per-buff toggles, role profiles and
 exact-message inputs with per-buff save/default controls. Best Food, Best Water,
 Best Bandage, Spec Swapping, Raid Consumables and Raid Buffs right-click open their exact native

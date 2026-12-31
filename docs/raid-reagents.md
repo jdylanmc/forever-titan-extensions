@@ -1,14 +1,15 @@
 # Current-class raid reagents
 
 Raid Consumables shows inventory-only reagent rows after the consumable
-categories within each hover section. Only explicitly checked reagents appear
-in **My consumables**; other current-class reagents stay in **Other consumables**.
+categories within each hover section. Primary reagents appear
+in **My consumables**; Secondary reagents stay in **Other consumables** and Off
+reagents are hidden. Off controls remain visible in settings for reenabling.
 These are **not selected buff goals** and never enable tracking,
 change the buff percentage, arm an item, or cast/craft anything. An explicitly
-preserved reagent selection remains visible even after a class or rank change.
+preserved Primary or Secondary reagent remains visible even after a class or rank change.
 Otherwise only the current player's verified known-spell families appear.
 Discovery alone does not show another class's or an obsolete rank's reagent.
-The existing Raid Consumables checklist can select these rows; no new panel.
+The existing Raid Consumables tab contains their native three-state controls.
 
 `UnitClass("player")` supplies the class filename on every readiness read.
 `C_SpellBook.IsSpellKnown(spellID)` queries the player (default spell bank).
