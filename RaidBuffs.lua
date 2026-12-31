@@ -365,9 +365,9 @@ function ns.RaidBuffClickAction()
 	local model = ns.RaidBuffAvailabilitySnapshot()
 	local state = model.state
 	if not state.enabled then return nil, "Disabled; enable Doctor's Raid Buffs in settings." end
-	if call(InCombatLockdown) ~= false then return nil, "Combat state blocked or unknown; no action." end
 	if state.playerClassUnknown then return nil, "Player class unknown; no action." end
-	if state.playerClass == "DRUID" then
+	-- Combat safety applies to self-casting, not unprotected teammate requests.
+	if state.playerClass == "DRUID" and call(InCombatLockdown) == false then
 		for _, row in ipairs(model.available) do
 			if row.goal.key == "mark" then
 				if row.color == "808080" then return nil, "Self aura status unknown; no action." end

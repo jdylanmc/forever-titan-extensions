@@ -181,9 +181,9 @@ local function register()
 			if mouse == "RightButton" then ns.ShowRaidBuffMenu()
 			elseif mouse == "LeftButton" then
 				local state = ns.RaidBuffSnapshot()
-				if not outsideCombat() then notice("Combat state blocked or unknown; no action."); return end
-				if state.enabled and state.playerClass == "DRUID" then
-					notice("Use the visible Titan secure target, outside combat.")
+				-- Combat hides the spell overlay; Titan still dispatches unprotected chat clicks.
+				if state.enabled and state.playerClass == "DRUID" and outsideCombat() then
+					notice("Self-casting requires the visible Titan secure target.")
 					return
 				end
 				local _, message = ns.RequestNextRaidBuff()

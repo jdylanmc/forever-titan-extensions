@@ -102,6 +102,10 @@ casts tracked missing/expiring Mark/Gift on **yourself**. Other actual broker
 left-clicks request the next eligible missing or expiring goal:
 **RAID** when in a raid, **PARTY** otherwise. No requests out of group, from
 login, aura/roster/talent events, tooltip/settings, timers or retries.
+Chat requests also work **in combat**. Titan's native button dispatches the
+unprotected chat click while the druid's secure spell overlay is hidden.
+Combat never authorizes a self-cast or turns an own-class buff into a chat request;
+druids can request eligible teammate buffs even when their own Mark/Gift is missing.
 Unreadable/incomplete group composition blocks requests.
 The current `UnitClass("player")` class filename is read again on each snapshot
 and click, never cached in preferences. Missing, restricted, erroring or
@@ -179,7 +183,12 @@ knowledge, exact bag reagent, selected action and Titan bounds. A changed
 action or moved/hidden/overlapping known Titan target clears the action rather
 than casting/requesting a substitute. PostClick clears spell attributes.
 A native visibility driver hides the secure layer in combat; no protected
-creation, attributes or geometry are changed there. No casting from events,
+creation, attributes or geometry are changed there. Titan's underlying
+`OnClick` forwards to the broker's chat handler, without calling the hidden
+secure button or dispatching a second action. Missing or unknown combat
+state prevents self-casting, not eligible chat requests. Availability and
+missing counts remain aura/provider projections, not a general combat blocker.
+No casting from events,
 timers, hovering, settings, broker fallback callbacks or retries. Mana,
 cooldown, form and native targeting restrictions can reject a cast; there is
 no second action or automatic fallback after dispatch.
@@ -293,8 +302,17 @@ After independent integrated review and authorized installation:
     no chat. Remove that reagent: highest known Mark instead, no chat. Verify
     no lower Gift substitution or bank-stock authorization.
 12. Fresh green self buff skips to a missing teammate request; orange self
-    refreshes. Unknown aura/knowledge/stock, disabled tracking/plugin, combat,
+    refreshes. Outside combat, unknown aura/knowledge/stock, disabled tracking/plugin,
     changed selection/bounds and missing Titan target must not cast or chat.
     Right-click still opens settings. Verify native hardware authorization,
     rank selection, reagent consumption, taint logs and unchanged other helpers
     after authorized SOURCE-only installation and user reload.
+13. Enter combat with the druid self-cast overlay armed. Confirm it hides
+    without protected mutations or casts; the underlying Buffs button must
+    still send one eligible teammate request per click, never Mark/Gift.
+    Repeat on another class. Two eligible buffs and ten rapid clicks send two
+    requests; neither repeats before five seconds, and expiry alone sends nothing.
+    Verify disabled tracking/plugin, unknown class/group/aura, fresh buffs and
+    absent providers remain safe. Leave combat: no automatic cast or chat,
+    and the next out-of-combat druid click uses the secure self-cast again.
+    Confirm no native chat restriction errors, double announcements or taint.

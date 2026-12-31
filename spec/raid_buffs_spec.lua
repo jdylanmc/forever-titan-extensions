@@ -89,7 +89,14 @@ local function setup(saved, broker, preserve, initialize)
 			end
 			return frame
 		end
-		env.RegisterStateDriver = function(frame, _, driver) frame.driver = driver end
+		env.RegisterStateDriver = function(frame, _, driver)
+			assert.equals("[combat] hide; show", driver)
+			frame.driver = driver
+			local visible = frame.IsVisible
+			function frame:IsVisible()
+				return not world.combat and visible(self)
+			end
+		end
 		env.GameTooltip = nativeTooltip(world)
 		function world:attachRaidTitan(initial)
 			local titan = env.CreateFrame("Button", "TitanPanelDoctorsRaidBuffsButton", env.UIParent)
@@ -98,6 +105,26 @@ local function setup(saved, broker, preserve, initialize)
 			titan:SetSize(160, 20)
 			env.TitanPanelDoctorsRaidBuffsButton = titan
 			self.titan = titan
+			titan:SetScript("OnClick", function(button, mouse)
+				if env.TITAN_PANEL_MOVING == 0 and button.ldb_obj.OnClick then
+					button.ldb_obj.OnClick(button, mouse)
+				end
+			end)
+			local reference = os.getenv("DTE_TITAN_LDB")
+			if reference then
+				local file = assert(io.open(reference))
+				local source = file:read("*a"); file:close()
+				local scripts = assert(source:match("(local function GenTooltipScripts%(frame%).-)\n%-%-%-Update Titan button"),
+					"Installed Titan dispatch function not found")
+				env.Titan_Debug = { Out = function() end }
+				env.Titan_G = { plugins = {
+					OnEnter = function() error("Titan fallback must not replace the broker's own hover") end,
+					OnLeave = function() error("Titan fallback must not replace the broker's own leave") end,
+				} }
+				titan.registry = { id = "DoctorsRaidBuffs" }
+				setfenv(assert(loadstring(scripts .. "\nreturn GenTooltipScripts")), env)()(titan)
+				self.nativeTitanDispatch = true
+			end
 			if not initial then ns.RefreshRaidBuffs() end
 			return self.named.DoctorsRaidBuffsTitanClick
 		end
@@ -109,6 +136,11 @@ local function setup(saved, broker, preserve, initialize)
 			button:Fire("OnClick", mouse or "LeftButton")
 			button:Fire("PostClick", mouse or "LeftButton")
 		end
+		function world:raidClick(mouse)
+			local button = self.named.DoctorsRaidBuffsTitanClick
+			if button and button:IsVisible() then self:secureClick(mouse)
+			elseif self.titan:IsVisible() then self.titan:Fire("OnClick", mouse or "LeftButton") end
+		end
 		local library = {}
 		function library:GetDataObjectByName(name) return world.objects[name] end
 		function library:NewDataObject(name, object)
@@ -116,7 +148,10 @@ local function setup(saved, broker, preserve, initialize)
 			if world.initialRaidTitan then world:attachRaidTitan(true) end
 			return object
 		end
-		env.LibStub = function() return library end
+		env.TITAN_PANEL_MOVING = 0
+		env.LibStub = function(name)
+			if name == "LibDataBroker-1.1" then return library end
+		end
 		ns.OpenSettingsTab = function(key) world.openedTab = key; return true end
 		env.MenuUtil = { CreateContextMenu = function() error("Raid Buffs must not open context menus") end }
 		world:load("RaidBuffsBroker.lua")
@@ -342,7 +377,7 @@ describe("Doctor's Raid Buffs", function()
 			assert.is_nil(world.casts)
 		end)
 
-		it("never casts, chats or retries from refreshes, broker fallback or combat", function()
+		it("never casts or retries from refreshes, broker fallback or combat and never chats while solo", function()
 			local world, ns = druid(true)
 			local button = world:attachRaidTitan()
 			world:tick(1); world:event("BAG_UPDATE_DELAYED"); world:event("SPELLS_CHANGED")
@@ -352,7 +387,9 @@ describe("Doctor's Raid Buffs", function()
 			world.combat = true
 			world:event("PLAYER_REGEN_DISABLED"); ns.RefreshRaidBuffs(); world:tick(1)
 			world:secureClick(); world.objects.DoctorsRaidBuffs.OnClick(nil, "LeftButton")
-			assert.is_nil(ns.RaidBuffClickAction())
+			local action, problem = ns.RaidBuffClickAction()
+			assert.is_nil(action)
+			assert.matches("Not in a party", problem)
 			assert.is_nil(world.casts); assert.equals(0, #world.chat)
 			world.combat = false
 			world:event("PLAYER_REGEN_ENABLED")
@@ -471,30 +508,14 @@ describe("Doctor's Raid Buffs", function()
 		local function titanHover(world)
 			local object, tip = world.objects.DoctorsRaidBuffs, world.env.GameTooltip
 			world:attachRaidTitan()
-			world.titan:SetScript("OnEnter", function(self)
-				if object.OnEnter then object.OnEnter(self)
-				else object.OnTooltipShow(tip); tip:Show() end
-			end)
-			world.titan:SetScript("OnLeave", function(self)
-				if object.OnLeave then object.OnLeave(self) else tip:Hide() end
-			end)
-			local reference = os.getenv("DTE_TITAN_LDB")
-			if reference then
-				local file = assert(io.open(reference))
-				local source = file:read("*a"); file:close()
-				local scripts = assert(source:match("(local function GenTooltipScripts%(frame%).-)\n%-%-%-Update Titan button"),
-					"Installed Titan tooltip dispatch function not found")
-				world.env.Titan_Debug = { Out = function() end }
-				world.env.Titan_G = { plugins = {
-					OnEnter = function() error("Titan fallback must not replace the broker's own hover") end,
-					OnLeave = function() error("Titan fallback must not replace the broker's own leave") end,
-				} }
-				local library = world.env.LibStub
-				world.env.LibStub = function(name)
-					if name == "LibDataBroker-1.1" then return library(name) end
-				end
-				world.titan.registry = { id = "DoctorsRaidBuffs" }
-				setfenv(assert(loadstring(scripts .. "\nreturn GenTooltipScripts")), world.env)()(world.titan)
+			if not world.nativeTitanDispatch then
+				world.titan:SetScript("OnEnter", function(self)
+					if object.OnEnter then object.OnEnter(self)
+					else object.OnTooltipShow(tip); tip:Show() end
+				end)
+				world.titan:SetScript("OnLeave", function(self)
+					if object.OnLeave then object.OnLeave(self) else tip:Hide() end
+				end)
 			end
 			tip.GetLeftLine = nil
 			tip:Hide()
@@ -989,14 +1010,105 @@ describe("Doctor's Raid Buffs", function()
 
 	it("announces five different eligible buffs immediately on separate hardware clicks", function()
 		local world, ns = setup(nil, true)
+		world:attachRaidTitan()
+		world.combat = true
+		world:event("PLAYER_REGEN_DISABLED")
 		for index, key in ipairs({ "fortitude", "mark", "intellect", "spirit", "wisdom" }) do
 			assert.is_true(ns.SetRaidBuffMessage(key, key))
-			world.objects.DoctorsRaidBuffs.OnClick(nil, "LeftButton")
+			world:raidClick()
 			assert.equals(key, world.chat[index].message)
 		end
 		assert.equals(0, world.now)
 		assert.is_false(ns.RequestNextRaidBuff())
 		assert.equals(5, #world.chat)
+	end)
+
+	it("routes combat clicks through native Titan with the druid spell overlay hidden and independent cooldowns", function()
+		local world, ns = setup(nil, true, false, function(current)
+			current.units = { player = "DRUID", party1 = "PRIEST", party2 = "MAGE" }
+			current.members, current.known[9885] = 2, true
+		end)
+		ns.SetRaidBuffGoalEnabled("spirit", false)
+		local overlay = world:attachRaidTitan()
+		if os.getenv("DTE_TITAN_LDB") then assert.is_true(world.nativeTitanDispatch) end
+		assert.equals("spell", overlay.attributes.type1)
+		local attributes = {}
+		for key, value in pairs(overlay.attributes) do attributes[key] = value end
+		world.combat = true
+		world:event("PLAYER_REGEN_DISABLED"); world:tick(1)
+		assert.is_false(overlay:IsVisible())
+		assert.is_true(world.titan:IsVisible())
+		assert.equals("request", ns.RaidBuffClickAction().kind)
+		assert.equals("2 missing", world.objects.DoctorsRaidBuffs.text)
+		assert.matches("Power Word: Fortitude", world:tooltip())
+		for _ = 1, 10 do
+			local before = #world.chat
+			world:raidClick()
+			assert.is_true(#world.chat <= before + 1)
+		end
+		assert.equals(2, #world.chat)
+		assert.matches("Power Word: Fortitude", world.chat[1].message)
+		assert.matches("Arcane Intellect", world.chat[2].message)
+		assert.is_nil(world.casts)
+		assert.same(attributes, overlay.attributes)
+		local combatAPI = world.env.InCombatLockdown
+		world.env.InCombatLockdown = function() return nil end
+		world.now = 4.999
+		world:raidClick()
+		assert.equals(2, #world.chat)
+		world.now = 5
+		world:event("UNIT_AURA", "player"); world:event("GROUP_ROSTER_UPDATE"); world:tick(1)
+		assert.equals(2, #world.chat)
+		assert.equals("request", ns.RaidBuffClickAction().kind)
+		world:raidClick(); world:raidClick(); world:raidClick()
+		assert.equals(4, #world.chat)
+		assert.matches("Power Word: Fortitude", world.chat[3].message)
+		assert.matches("Arcane Intellect", world.chat[4].message)
+		assert.same(attributes, overlay.attributes)
+		assert.is_nil(world.casts)
+		world:raidClick("RightButton")
+		assert.equals("raidBuffs", world.openedTab)
+		assert.equals(4, #world.chat)
+		world.env.InCombatLockdown = combatAPI
+		world.combat = false
+		world:event("PLAYER_REGEN_ENABLED"); world:tick(1)
+		assert.is_true(overlay:IsVisible())
+		assert.equals(overlay.nativeClick, overlay.scripts.OnClick)
+		assert.is_nil(world.casts)
+		assert.equals(4, #world.chat)
+		world:raidClick()
+		assert.equals(1, world.casts)
+		assert.equals(9885, world.castSpell)
+		assert.equals(4, #world.chat)
+	end)
+
+	it("keeps combat native chat clicks inert for disabled, unknown, fresh and own-class-only requests", function()
+		for _, change in ipairs({
+			function(_, ns) ns.SetRaidBuffEnabled(false) end,
+			function(world) world.units.player = nil end,
+			function(world) world.units.party1 = nil end,
+			function(world) world.party = false end,
+			function(world) world.env.C_UnitAuras = nil end,
+			function(world) world.units = { player = "DRUID", party1 = "DRUID" }; world.members = 1 end,
+			function(_, ns)
+				for _, goal in ipairs(ns.RAID_BUFF_GOALS) do ns.SetRaidBuffGoalEnabled(goal.key, false) end
+			end,
+			function(world, ns)
+				for _, row in ipairs(ns.RaidBuffSnapshot().goals) do world:aura(row.goal.spells[1]) end
+			end,
+		}) do
+			local world, ns = setup(nil, true, false, function(current)
+				current.units.player, current.known[9885] = "DRUID", true
+			end)
+			local overlay = world:attachRaidTitan()
+			world.combat = true
+			change(world, ns)
+			world:event("PLAYER_REGEN_DISABLED"); world:tick(1)
+			assert.is_false(overlay:IsVisible())
+			world:raidClick()
+			assert.is_nil(world.casts)
+			assert.equals(0, #world.chat)
+		end
 	end)
 
 	it("skips cooling candidates and expires each buff independently across role and message edits", function()
@@ -1134,17 +1246,22 @@ describe("Doctor's Raid Buffs", function()
 		assert.equals(0, #world.chat)
 	end)
 
-	it("fails closed on chat restrictions and does not retry from events or timers", function()
+	it("fails closed on native combat chat restrictions without cooldown or event/timer retries", function()
 		local world, ns = setup(nil, true)
+		world:attachRaidTitan()
+		world.combat = true
+		world:event("PLAYER_REGEN_DISABLED")
 		world.chatRestricted = true
-		local sent, message = ns.RequestNextRaidBuff()
-		assert.is_false(sent); assert.matches("restricted", message)
+		world:raidClick()
+		assert.matches("restricted", world.messages[#world.messages])
+		assert.equals(0, #world.chat)
 		world.chatRestricted = false
 		world:event("GROUP_ROSTER_UPDATE"); world:event("UNIT_AURA", "player"); world:tick()
 		assert.equals(0, #world.chat)
-		assert.is_true(ns.RequestNextRaidBuff())
+		world:raidClick()
 		assert.equals(1, #world.chat)
 		assert.matches("Power Word: Fortitude", world.chat[1].message)
+		assert.equals("mark", ns.RaidBuffClickAction().key)
 	end)
 
 	it("persists per-character messages and profiles but not pending requests", function()

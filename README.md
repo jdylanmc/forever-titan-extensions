@@ -37,7 +37,9 @@ Six independent Titan Panel entries for **World of Warcraft: Forever**:
   self data fails closed. A cast click never sends chat.
   Other clicks request the next missing or expiring buff in raid/party chat, with exact
   per-buff messages and rotation past cooling buffs. Different buffs send immediately;
-  the same buff family has a five-second cooldown, with no queued requests. Unknown auras/roles are
+  the same buff family has a five-second cooldown, with no queued requests.
+  Chat requests also work in combat, including on druids while their secure
+  spell overlay is hidden; own-class buffs never become chat requests. Unknown auras/roles are
   explicit; no automatic requests. [Roles, sources and acceptance](docs/raid-buffs.md).
 
 Install the `DoctorsTitanExtensions` folder in `Interface\AddOns`, then reload.
@@ -96,7 +98,8 @@ once per character after Titan is ready. You can hide it again in Titan's
 settings; later reloads preserve that choice. Other entries' label preferences
 are unchanged.
 Left-click a consumable entry to consume outside combat; Raid Buffs casts one
-eligible druid self buff or requests one teammate buff instead.
+eligible druid self buff outside combat or requests one teammate buff, including
+in combat.
 Hide does not disable a helper.
 
 Selection, cooldowns, range and target restrictions remain native checks.

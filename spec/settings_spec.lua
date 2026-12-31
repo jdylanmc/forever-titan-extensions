@@ -539,6 +539,8 @@ describe("Doctor's tabbed settings", function()
 		assert.is_false(control("RaidBuffs"):GetChecked())
 		assert.matches("5 seconds before requesting the same buff again", control("RaidBuffs").settingsHelp, 1, true)
 		assert.matches("no delay between different buffs", control("RaidBuffs").settingsHelp, 1, true)
+		assert.matches("Chat requests work in combat; druid self-casting remains outside combat",
+			control("RaidBuffs").settingsHelp, 1, true)
 		assert.is_not.matches("global", control("RaidBuffs").settingsHelp)
 		control("RaidBuffs"):Click()
 		assert.is_true(ns.InitializeRaidBuffs().enabled)
