@@ -5,6 +5,14 @@ the whole entry outside combat. Right-click for its enable switch, target mode
 and Shared macro pickup. `/dte` settings expose the same choices.
 The Food / Water enable switch does not disable bandages.
 
+When upgrading the inert bandage snapshot imported by v0.1.0, the first
+bandage-owner login takes the current Macro Manager enable, target, icon and
+remembered-item settings. Subsequent logins keep Doctor's choices; fresh imports
+fill only missing settings. Edited or conflicting macro ownership remains untouched.
+Food, Water and Bandage secure targets also reject visible overlapping Raid
+Buffs or Raid Consumables entries, even when those plugins are off. Separate
+the entries to restore consumption; the click itself rechecks scaled bounds.
+
 **Always self** is the default. **Living friendly target, otherwise self** uses
 `[@target,help,nodead,nocombat][@player,nocombat]`; unit selection happens in the
 native macro command at the hardware action. An absent, hostile or dead target

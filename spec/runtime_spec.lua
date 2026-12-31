@@ -1,6 +1,21 @@
 local Packages = require("spec.support.packages")
 
 describe("standalone package and persistence", function()
+	it("keeps intentional bandage settings on fresh import and after ownership", function()
+		for _, owned in ipairs({ false, true }) do
+			local saved = { bandageImported = owned or nil, legacyImported = owned or nil,
+				smartConsumables = { bandageEnabled = false, bandageTarget = "SELF", bandageIcon = "AUTO" } }
+			local world = Packages.new(saved)
+			world.env.ForeverMacroManagerDB = { smartConsumables = {
+				bandageEnabled = true, bandageTarget = "TARGET", bandageIcon = "MACRO",
+			} }
+			world:loadPackage(".", "DoctorsTitanExtensions"); world:login()
+			assert.is_false(saved.smartConsumables.bandageEnabled)
+			assert.equals("SELF", saved.smartConsumables.bandageTarget)
+			assert.equals("AUTO", saved.smartConsumables.bandageIcon)
+			assert.is_nil(world.account[3].body:find("/use", 1, true))
+		end
+	end)
 	it("runs alone with six brokers and no standalone Food Buffs registration", function()
 		local world = Packages.new()
 		local ns = world:loadPackage(".", "DoctorsTitanExtensions")

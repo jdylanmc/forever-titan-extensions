@@ -116,6 +116,13 @@ No class-buff requests or announcements are included.
 
 ### Existing settings
 
+Long hover lists use screen-height-bounded pages. Scroll the mousewheel while
+remaining over the Titan entry to see every Primary and Secondary row in order.
+Continuation pages retain the section heading and the Secondary divider; no
+item state is removed or changed. Live redraws retain the page, shrinking lists
+clamp it, and leaving/reentering starts at page one. Native tooltip ownership,
+column alignment and colors remain unchanged.
+
 Previous selected items become Primary, including legacy foods hidden from the
 curated base. Previously unselected visible items become Secondary. Enable,
 explicit click-to-use off, preset, discoveries and inventory cache are retained.

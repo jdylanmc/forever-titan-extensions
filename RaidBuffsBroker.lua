@@ -95,6 +95,8 @@ local function create()
 	overlay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	overlay:SetAttribute("useOnKeyDown", false)
 	overlay:EnableMouse(true)
+	overlay:EnableMouseWheel(true)
+	overlay:SetScript("OnMouseWheel", ns.NativeTooltipColumnWheel)
 	overlay:Hide()
 	overlay:SetScript("PreClick", function(_, mouse)
 		clicked = nil

@@ -135,6 +135,9 @@ end
 
 local function auraExpiration(spell)
 	if not C_UnitAuras or not C_UnitAuras.GetPlayerAuraBySpellID then error("Player aura API unavailable.") end
+	if not C_Secrets or not C_Secrets.ShouldSpellAuraBeSecret then error("Aura secrecy API unavailable.") end
+	local secret = C_Secrets.ShouldSpellAuraBeSecret(spell)
+	if not public(secret) or secret ~= false then error("Player aura data restricted.") end
 	local aura = C_UnitAuras.GetPlayerAuraBySpellID(spell)
 	if not public(aura) then error("Player aura data restricted.") end
 	if aura ~= nil then

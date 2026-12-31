@@ -26,7 +26,7 @@ local function importBandages(db, legacy, previouslyImported)
 	local target, source = db.smartConsumables, legacy.smartConsumables
 	-- Separate marker upgrades accounts that already imported food/water in v0.1.0.
 	for _, key in ipairs({ "bandageEnabled", "bandageTarget", "bandageIcon", "lastBandage", "lastBandageIcon" }) do
-		if target[key] == nil then target[key] = copy(source[key]) end
+		if previouslyImported or target[key] == nil then target[key] = copy(source[key]) end
 	end
 	if type(target.records) ~= "table" then target.records = {} end
 	if type(source.records) == "table" then

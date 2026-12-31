@@ -486,6 +486,34 @@ local function enableBuff(world, kind, id)
 end
 
 describe("Titan Smart Food Buffs", function()
+	for _, example in ipairs({ { kind = "food", buff = 13932, normal = 117 },
+		{ kind = "water", buff = 249870, normal = 159 } }) do
+		for _, mode in ipairs({ "true", "nil", "missing", "method-missing", "error", "secret" }) do
+			it("retains normal " .. example.kind .. " when aura secrecy is " .. mode, function()
+				local world = smartWorld()
+				enableBuff(world, example.kind, example.buff)
+				local api = world.env.C_Secrets
+				if mode == "missing" then world.env.C_Secrets = nil
+				elseif mode == "method-missing" then api.ShouldSpellAuraBeSecret = nil
+				else api.ShouldSpellAuraBeSecret = function()
+					if mode == "error" then error("restricted") end
+					if mode == "nil" then return end
+					if mode == "secret" then world.secrets[api] = true; return api end
+					return true
+				end end
+				world:click(example.kind)
+				assert.is_nil(world.used, "Changed selection must disarm before refreshing")
+				world:tick()
+				world:click(example.kind)
+				assert.equals("item:" .. example.normal, world.used)
+				world.used = nil
+				world:buffFoods({ [example.buff] = 4 })
+				world.namespace.RefreshSmartConsumables()
+				world:click(example.kind)
+				assert.is_nil(world.used, "Unknown aura cannot dispatch the same buff as normal fallback")
+			end)
+		end
+	end
 	it("uses food and mage-water fallbacks for saved placeholders without reviving consume actions", function()
 		for _, response in ipairs({
 			function() return nil end, function() error("cold artwork") end,
@@ -754,6 +782,36 @@ describe("Titan Smart Food Buffs", function()
 end)
 
 describe("independent Titan secure consumables", function()
+	for _, kind in ipairs({ "food", "water", "bandage" }) do
+		for _, raid in ipairs({ "DoctorsRaidBuffs", "DoctorsRaidConsumables" }) do
+			it("disarms " .. kind .. " over visible " .. raid .. " and restores separated scaled targets", function()
+				local world = setup(false)
+				local titan = world:titan(kind)
+				local other = world.env.CreateFrame("Button", "TitanPanel" .. raid .. "Button", world.env.UIParent)
+				world.env["TitanPanel" .. raid .. "Button"] = other
+				other:SetScale(0.5)
+				other.left, other.bottom = titan.left * 2, titan.bottom * 2
+				other:SetSize(220, 40)
+				local button = world:button(kind)
+				assert.is_true(button:IsVisible())
+				world:click(kind)
+				assert.is_nil(world.used); assert.is_nil(world.usedMacro)
+				assert.is_nil(button.attributes.type1); assert.is_nil(button.attributes.item1)
+				assert.is_nil(button.attributes.macrotext1); assert.is_false(button:IsVisible())
+				other.left = other.left + 600
+				world:tick()
+				assert.is_true(button:IsVisible())
+				titan:SetScale(0.5)
+				other.left, other.bottom = titan.left, titan.bottom
+				world:click(kind, "RightButton")
+				assert.is_nil(world.settingsTab)
+				assert.is_nil(button.attributes.type1)
+				other:Hide(); world:tick()
+				world:click(kind)
+				assert.is_truthy(world.used or world.usedMacro)
+			end)
+		end
+	end
 	for _, example in ipairs({
 		{ kind = "water", id = 159, restock = 18300 },
 	}) do

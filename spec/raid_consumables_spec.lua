@@ -3,6 +3,8 @@ local Wow = require("spec.support.wow")
 local function setup(saved, broker, beforeBroker, includeEndgame)
 	local world = Wow.new()
 	local env, ns = world.env, world.namespace
+	-- Row-model scenarios use an unconstrained viewport; paging cases set real screen sizes.
+	env.UIParent:SetHeight(4096)
 	env._G = env
 	env.DoctorsTitanExtensionsCharacterDB = saved or {}
 	ns.Ready = true
@@ -169,6 +171,7 @@ local function tooltip(world)
 	function tip:GetLeftLine(line) return world.env[self.name .. "TextLeft" .. line] end
 	function tip:GetRightLine(line) return world.env[self.name .. "TextRight" .. line] end
 	function tip:NumLines() return #self.lines end
+	function tip:GetHeight() return 20 + #self.lines * 18 end
 	function tip:SetMinimumWidth(width, force) self.minimumWidth, self.forcedWidth = width, force or false end
 	function tip:GetMinimumWidth() return self.minimumWidth or 0, self.forcedWidth or false end
 	function tip:AddDoubleLine(left, right, ...)
@@ -1516,6 +1519,63 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.equals(12, row.total:GetLeft() - row.bags:GetRight())
 		assertCounts(tip, 2, "1", "[2]")
 	end)
+
+	for _, screen in ipairs({ { 768, 1 }, { 384, 1 }, { 768, 1.5 }, { 384, 0.8 } }) do
+		it("pages the real default catalogue within " .. screen[1] .. " height at scale " .. screen[2], function()
+			local world, ns = setup({}, false, nil, true)
+			world.env.UIParent:SetSize(320, screen[1])
+			assert.is_true(ns.SetRaidConsumableTracked(13511, true))
+			local expected = ns.RaidConsumableReadiness().rows
+			assert.is_true(#expected > 70)
+			local saved = ns.InitializeRaidConsumables()
+			local before = { tracked = {}, itemStates = {} }
+			for key, value in pairs(saved.tracked) do before.tracked[key] = value end
+			for key, value in pairs(saved.itemStates) do before.itemStates[key] = value end
+			local tip = tooltip(world)
+			tip:SetScale(screen[2])
+			local owner = world.env.CreateFrame("Button", nil, world.env.UIParent)
+			local oldWheel = function() end
+			owner:SetScript("OnMouseWheel", oldWheel)
+			tip:SetOwner(owner, "ANCHOR_BOTTOM")
+			tip:Show()
+			ns.AddRaidConsumableTooltip(tip)
+			local paging = tip.nativeColumnPaging
+			assert.is_truthy(paging)
+			local seen = {}
+			for page = 1, paging.pages do
+				assert.equals(page, paging.page)
+				assert.is_true(tip:GetHeight() * tip:GetEffectiveScale() <= screen[1])
+				assert.is_true(tip.minimumWidth * tip:GetEffectiveScale() <= 320)
+				for _, row in ipairs(tip.raidReadinessRows) do
+					if row:IsShown() then
+						local name = row.name.text:gsub("|T.-|t ", ""):gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
+						seen[#seen + 1] = name
+					end
+				end
+				if page > 1 then assert.is_true(tip.raidReadinessDivider:IsShown()) end
+				owner:Fire("OnMouseWheel", -1)
+			end
+			assert.equals(#expected, #seen)
+			for index, row in ipairs(expected) do assert.equals(row.name, seen[index]) end
+			assert.same(before.tracked, saved.tracked); assert.same(before.itemStates, saved.itemStates)
+			ns.AddRaidConsumableTooltip(tip)
+			assert.equals(paging.pages, paging.page, "Live redraw retains navigation")
+			tip:Hide()
+			assert.equals(oldWheel, owner:GetScript("OnMouseWheel")); assert.is_false(owner:IsMouseWheelEnabled())
+			assert.is_nil(tip.nativeColumnPaging)
+			tip:Show(); ns.AddRaidConsumableTooltip(tip)
+			assert.equals(1, tip.nativeColumnPaging.page)
+			ns.NativeTooltipColumns(tip, "raidBuffAvailability", "Buffs", { { name = "Yourself" } }, true)
+			assert.equals(oldWheel, owner:GetScript("OnMouseWheel"))
+			assert.is_nil(tip.nativeColumnPaging)
+			for _, row in ipairs(tip.raidReadinessRows) do assert.is_false(row:IsShown()) end
+			ns.AddRaidConsumableTooltip(tip)
+			ns.RaidConsumableReadiness = function() return { rows = {} } end
+			ns.AddRaidConsumableTooltip(tip)
+			assert.is_nil(tip.nativeColumnPaging)
+			assert.equals(oldWheel, owner:GetScript("OnMouseWheel"))
+		end)
+	end
 
 	it("reuses rows on redraw and hides stale cells on shrink, clear, hide and unrelated tooltip reuse", function()
 		local world, ns = setup()

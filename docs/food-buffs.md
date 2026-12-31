@@ -15,6 +15,9 @@ data or unknown/restricted aura data select normal restoration with an
 explicit tooltip reason. Unknown aura data is never called missing; if the
 normal selection is itself a buff consumable, unknown aura data leaves no
 safe consume action. Native cooldown/use failures never trigger another item.
+An aura query is trusted only when `C_Secrets.ShouldSpellAuraBeSecret` returns
+public `false` for that spell. Missing, erroring or unreadable secrecy queries
+use the same per-spell unknown-status fallback, even when the aura query returns nil.
 
 **`xN (Y) [m:ss xB]`** retains normal selected-item count `N` and total usable
 normal restoration `Y`, adding chosen-buff bag count `B`. A readable missing

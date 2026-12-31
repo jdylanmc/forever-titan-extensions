@@ -18,11 +18,14 @@ describe("coordinated Macro Manager transition", function()
 			local first = Packages.new()
 			legacy(first)
 			local function record(id)
-				local action = "/use [@player,nocombat] item:" .. id
+				local action = "/use " .. (id == 14530 and "[@target,help,nodead,nocombat][@player,nocombat]"
+					or "[@player,nocombat]") .. " item:" .. id
 				return { kind = "bandage", action = action, separator = "\r\n",
 					fragment = "\r\n#fmm-sc:42\r\n" .. action .. "\r\n#fmm-end:42" }
 			end
 			local source = first.env.ForeverMacroManagerDB.smartConsumables
+			source.bandageEnabled, source.bandageTarget, source.bandageIcon = false, "SELF", "AUTO"
+			source.lastBandage, source.lastBandageIcon = 1251, 101251
 			source.records, source.entries = { ["42"] = record(1251) }, { bandage = "42" }
 			-- Exact Runtime.lua from 929f605 (v0.1.0); downstream initialization is irrelevant to its import.
 			for _, name in ipairs({ "InitializeSmartConsumables", "InitializeFoodBuffs", "InitializeSpecGear", "RegisterSettings" }) do
@@ -36,6 +39,8 @@ describe("coordinated Macro Manager transition", function()
 			assert.equals(record(1251).fragment, saved.smartConsumables.records["42"].fragment)
 			assert.is_false(saved.smartConsumables.records == source.records)
 			source.records["42"] = record(14530)
+			source.bandageEnabled, source.bandageTarget, source.bandageIcon = true, "TARGET", "MACRO"
+			source.lastBandage, source.lastBandageIcon = 14530, 114530
 			local world = Packages.new(saved)
 			world.env.ForeverMacroManagerDB = first.env.ForeverMacroManagerDB
 			world.env.ForeverMacroManagerCharacterDB = first.env.ForeverMacroManagerCharacterDB
@@ -52,6 +57,11 @@ describe("coordinated Macro Manager transition", function()
 				new = world:loadPackage(".", "DoctorsTitanExtensions")
 			end
 			world:login()
+			assert.is_true(saved.smartConsumables.bandageEnabled)
+			assert.equals("TARGET", saved.smartConsumables.bandageTarget)
+			assert.equals("MACRO", saved.smartConsumables.bandageIcon)
+			assert.equals(14530, saved.smartConsumables.lastBandage)
+			assert.equals(114530, saved.smartConsumables.lastBandageIcon)
 			assert.equals(record(14530).fragment, saved.smartConsumables.records["42"].fragment)
 			assert.equals(original, world.account[3].body)
 			assert.is_nil(world.writes[3])
@@ -60,6 +70,7 @@ describe("coordinated Macro Manager transition", function()
 			world.counts[14530], world.bags[0][3], world.counts[1251] = nil, 1251, 3
 			new.RefreshSmartConsumables()
 			assert.matches("item:1251", world.account[3].body)
+			assert.matches("/use %[@target,help,nodead,nocombat%]%[@player,nocombat%]", world.account[3].body)
 			assert.matches("/say user$", world.account[3].body)
 			new.SetSmartConsumableSetting("bandageEnabled", false)
 			assert.is_nil(world.account[3].body:find("/use", 1, true))
@@ -301,8 +312,8 @@ describe("coordinated Macro Manager transition", function()
 		assert.same({ 249870 }, reload.env.DoctorsTitanExtensionsDB.foodBuffs.selected)
 	end)
 
-	it("preserves existing bandage settings, conflicting ownership and edited bytes on import", function()
-		local world = Packages.new({ legacyImported = true, smartConsumables = {
+	it("preserves post-ownership bandage settings, conflicting ownership and edited bytes", function()
+		local world = Packages.new({ legacyImported = true, bandageImported = true, smartConsumables = {
 			bandageEnabled = false, bandageTarget = "SELF", bandageIcon = "AUTO",
 			records = { ["42"] = { kind = "food", fragment = "user record" } }, entries = {},
 		} })

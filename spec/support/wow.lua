@@ -84,6 +84,8 @@ function Wow.new()
 		for _, hook in ipairs(self.hooks[script] or {}) do hook(self, ...) end
 	end
 	function methods:SetScript(script, callback) self.scripts[script] = callback end
+	function methods:GetScript(script) return self.scripts[script] end
+	function methods:IsMouseWheelEnabled() return self.mouseWheel == true end
 	function methods:HookScript(script, callback)
 		self.hooks[script] = self.hooks[script] or {}
 		table.insert(self.hooks[script], callback)

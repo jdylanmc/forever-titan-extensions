@@ -120,9 +120,9 @@ local function project(entry)
 	entry.object.icon, entry.object.text = display(entry)
 end
 
-local function geometry(entry)
-	local frame = _G[entry.frameName]
-	if not entry.object or not frame or frame.ldb_obj ~= entry.object or not frame:IsVisible() then
+local function geometry(entry, frame)
+	frame = frame or _G[entry.frameName]
+	if not frame or not frame:IsVisible() or (entry and (not entry.object or frame.ldb_obj ~= entry.object)) then
 		return nil, "Consume target unavailable: Titan entry absent or hidden."
 	end
 	local left, bottom, width, height = frame:GetLeft(), frame:GetBottom(), frame:GetWidth(), frame:GetHeight()
@@ -166,6 +166,21 @@ local function targets(immediate)
 				result[first.kind], result[second.kind] = nil, nil
 				first.status = "Consume targets overlap: separate entries in Titan."
 				second.status = first.status
+			end
+		end
+	end
+	for _, key in ipairs({ "DoctorsRaidBuffs", "DoctorsRaidConsumables" }) do
+		local frame = _G["TitanPanel" .. key .. "Button"]
+		if frame and frame:IsVisible() then
+			local other = geometry(nil, frame)
+			for _, entry in ipairs(entries) do
+				local rect = rectangles[entry.kind]
+				if rect and (not other or (rect.left < other.left + other.width
+					and other.left < rect.left + rect.width and rect.bottom < other.bottom + other.height
+					and other.bottom < rect.bottom + rect.height)) then
+					result[entry.kind] = nil
+					entry.status = "Consume targets overlap or have invalid bounds: separate entries in Titan."
+				end
 			end
 		end
 	end
@@ -251,7 +266,7 @@ local function create()
 		end)
 		-- Preserve native secure dispatch.
 		button:HookScript("OnClick", function(_, mouse)
-			if mouse == "RightButton" then settings(entry) end
+			if mouse == "RightButton" and entry.bounds then settings(entry) end
 		end)
 		button:SetScript("OnEnter", function(self) showTooltip(self, entry) end)
 		button:SetScript("OnLeave", function(self)

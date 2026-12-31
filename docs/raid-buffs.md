@@ -30,6 +30,10 @@ gray, even if the player still has an active aura. Incomplete roster data
 uses **Unknown** instead of falsely declaring absent classes unavailable.
 Unreadable player class and unresolved role use short Unknown labels.
 Provider lists show up to three names and a remaining-name count.
+On small screens, long availability lists use the same bounded pages as Raid
+Consumables. Use the mousewheel over the Titan entry; leaving resets the page.
+Paging changes neither tracked buffs nor requests. Secure-overlay wheel handlers
+are installed outside combat and stay dormant when their tooltip is closed.
 
 Available buff names/status are green for permanent active auras or sufficient
 verified remaining duration, orange below the threshold, and red only for
