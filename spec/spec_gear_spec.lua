@@ -51,7 +51,11 @@ local function setup(saved)
 	env.LibStub = function()
 		return {
 			GetDataObjectByName = function(_, name) return world.objects[name] end,
-			NewDataObject = function(_, name, object) world.objects[name] = object; return object end,
+			NewDataObject = function(_, name, object)
+				world.initialBrokerText = object.text
+				world.objects[name] = object
+				return object
+			end,
 		}
 	end
 	ns.AnnouncementNotice = function(message) world.messages[#world.messages + 1] = message end
@@ -324,10 +328,25 @@ describe("native spec and gear toggle", function()
 		assert.equals("Gear unavailable", ns.SpecGearSnapshot().gear)
 	end)
 
+	it("publishes equipped spec and gear when the display first registers, without swapping", function()
+		local world = setup()
+		local object = world.objects.ForeverMacroManagerSpecGear
+		assert.equals("Primary — Tank", world.initialBrokerText)
+		assert.equals("Primary — Tank", object.text)
+		assert.equals("Spec", object.label)
+		assert.same({}, world.switches)
+		assert.same({}, world.uses)
+	end)
+
 	it("uses the same one-shot path for slash and independently registered broker clicks", function()
 		local world, ns = setup()
 		local object = world.objects.ForeverMacroManagerSpecGear
 		assert.is_truthy(object)
+		assert.equals("Spec", object.label)
+		assert.equals(136243, object.icon)
+		local lines = {}
+		object.OnTooltipShow({ AddLine = function(_, line) lines[#lines + 1] = line end })
+		assert.equals("Doctor's Spec Swapping", lines[1])
 		world.env.SlashCmdList.FOREVERMACROMANAGERSPECSWAP()
 		assert.same({ 2 }, world.switches)
 		world:stop()
@@ -337,6 +356,7 @@ describe("native spec and gear toggle", function()
 		assert.same({ 2, 1 }, world.switches)
 		assert.matches("Secondary", object.text)
 		assert.matches("Tank", object.text)
+		assert.matches("%(pending%)", object.text)
 		assert.is_true(ns.SpecGearSnapshot().pending)
 	end)
 
@@ -435,12 +455,14 @@ describe("native spec and gear toggle", function()
 
 	it("synchronizes character mappings between native settings and the Custom form", function()
 		local world, ns = setup()
+		world:load("RaidBuffCatalog.lua")
+		world:load("RaidBuffs.lua")
 		world:load("Settings.lua")
 		ns.InitializeSmartConsumables = function() return {} end
 		ns.WatchSmartConsumables = function() end
 		ns.SmartConsumableState = function() return "" end
-		ns.CreateSettings(world.env.UIParent, "NativeSpec")
-		ns.CreateSettings(world.env.UIParent, "CustomSpec")
+		ns.CreateSettings(world.env.UIParent, "NativeSpec", "spec")
+		ns.CreateSettings(world.env.UIParent, "CustomSpec", "spec")
 		local native = world.named.NativeSpecGear2
 		local custom = world.named.CustomSpecGear2
 		native.menu[3].action()

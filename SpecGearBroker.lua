@@ -12,38 +12,18 @@ local function tooltip(tip)
 	if state.status then tip:AddLine(state.status, 1, 1, 1, true) end
 end
 
-local function menu(_, root)
-	local state = ns.SpecGearSnapshot()
-	root:CreateTitle("Spec / Gear — this character")
-	for index = 1, 2 do
-		local groupIndex = index
-		local row = root:CreateButton(ns.SpecGearGroupName(index))
-		row:CreateRadio("Spec only (no gear change)", function() return state.mappings[groupIndex] == nil end,
-			function() ns.SetSpecGearMapping(groupIndex, nil) end)
-		for _, set in ipairs(state.sets or {}) do
-			local id = set.id
-			row:CreateRadio(set.name, function() return state.mappings[groupIndex] == id end,
-				function() ns.SetSpecGearMapping(groupIndex, id) end)
-		end
-		local mapped = state.mappings[index]
-		if mapped ~= nil then
-			local found = false
-			for _, set in ipairs(state.sets or {}) do if set.id == mapped then found = true end end
-			if not found then row:CreateTitle("Mapped set deleted / unavailable; choose another or Spec only.") end
-		end
-	end
-	if not state.sets then root:CreateTitle("Native equipment sets unavailable.") end
-	if state.pending then root:CreateTitle("Switch pending; mappings cannot change yet.") end
+function ns.ShowSpecGearMenu()
+	return ns.OpenSettingsTab("spec")
 end
 
-function ns.ShowSpecGearMenu(frame)
-	MenuUtil.CreateContextMenu(frame, menu)
+local function displayText()
+	local state = ns.SpecGearSnapshot()
+	return ns.SpecGearGroupName(state.group) .. " — " .. state.gear .. (state.pending and " (pending)" or "")
 end
 
 local function project()
 	if not object then return end
-	local state = ns.SpecGearSnapshot()
-	object.text = ns.SpecGearGroupName(state.group) .. " — " .. state.gear .. (state.pending and " (pending)" or "")
+	object.text = displayText()
 end
 
 local function register()
@@ -53,11 +33,11 @@ local function register()
 		if broker then
 			object = broker:GetDataObjectByName("ForeverMacroManagerSpecGear")
 				or broker:NewDataObject("ForeverMacroManagerSpecGear", {
-					type = "data source", label = "Doctor's Spec Swapping", icon = 136243,
+					type = "data source", label = "Spec", icon = 136243, text = displayText(),
 					OnTooltipShow = tooltip,
-					OnClick = function(frame, button)
+					OnClick = function(_, button)
 						if button == "LeftButton" then ns.ToggleSpecGear()
-						elseif button == "RightButton" then ns.ShowSpecGearMenu(frame) end
+						elseif button == "RightButton" then ns.OpenSettingsTab("spec") end
 					end,
 				})
 		end

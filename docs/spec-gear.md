@@ -21,7 +21,7 @@ definition. The tooltip explains the last result and pending state.
 Mappings use native equipment-set IDs, including zero, in
 `DoctorsTitanExtensionsCharacterDB.specGear`, declared with
 `SavedVariablesPerCharacter`. They do not share another character's mappings or
-change existing account-wide food, water, Food Buffs or announcement preferences.
+change existing account-wide food, water, Smart Food Buffs or announcement preferences.
 Renaming a set preserves its mapping; deleting it leaves an unavailable mapping
 until replaced or cleared. Missing items are checked again after activation.
 Avoid native equipment-manager automatic spec associations if you want manual
@@ -134,4 +134,4 @@ Before claiming gameplay validation, check in a supported Forever client:
   Also supersede a pending addon request with native manual activation.
   Reload while pending; switch characters and verify isolation.
 - Independently hide/reposition the entry; verify launcher, food, water and
-  Food Buffs still behave as before.
+  Smart Food Buffs remain independent of spec switching.

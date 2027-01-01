@@ -19,6 +19,46 @@ function Wow.new()
 		if parent then parent.children[#parent.children + 1] = object end
 		world.frames[#world.frames + 1] = object
 		if name then world.named[name] = object end
+		if template == "TabSystemTemplate" then
+			object.tabs = {}
+			object.spacing = 1
+			function object:RemoveAllTabs()
+				for _, tab in ipairs(self.tabs) do tab:Hide() end
+				self.tabs = {}
+			end
+			function object:AddTab(text)
+				local id = #self.tabs + 1
+				local tab = frame("Button", nil, self)
+				tab:SetText(text)
+				tab.Text = frame("FontString", nil, tab)
+				tab.Text:SetText(text)
+				function tab:UpdateTabWidth()
+					self:SetWidth(math.min(#self.text * 7 + 20, object.maxTabWidth or math.huge))
+				end
+				function tab:IsSelected() return object.selectedTabID == id end
+				tab:UpdateTabWidth()
+				tab:SetScript("OnClick", function() object:SetTab(id, true) end)
+				self.tabs[id] = tab
+				return id
+			end
+			function object:SetTabSelectedCallback(callback) self.tabSelectedCallback = callback end
+			function object:SetTab(id, userAction)
+				if not self.tabSelectedCallback(id, userAction) then self:SetTabVisuallySelected(id) end
+			end
+			function object:SetTabVisuallySelected(id) self.selectedTabID = id end
+			function object:MarkDirty() self.dirty = true end
+		end
+		if template == "ExpandBarTemplate" then
+			function object:SetExpandTarget(target) self.target = target end
+			function object:IsExpanded() return self.target:IsShown() end
+			function object:SetOnToggleCallback(callback) self.onToggleCallback = callback end
+			function object:Toggle(userInput)
+				local expanded = not self:IsExpanded()
+				self.target:SetShown(expanded)
+				if self.onToggleCallback then self.onToggleCallback(expanded, userInput) end
+			end
+			object:SetScript("OnClick", function(self) self:Toggle(true) end)
+		end
 		if template == "UIPanelScrollFrameTemplate" then
 			object.scripts.OnScrollRangeChanged = function(self)
 				self.nativeRangeCalls = (self.nativeRangeCalls or 0) + 1
@@ -44,6 +84,8 @@ function Wow.new()
 		for _, hook in ipairs(self.hooks[script] or {}) do hook(self, ...) end
 	end
 	function methods:SetScript(script, callback) self.scripts[script] = callback end
+	function methods:GetScript(script) return self.scripts[script] end
+	function methods:IsMouseWheelEnabled() return self.mouseWheel == true end
 	function methods:HookScript(script, callback)
 		self.hooks[script] = self.hooks[script] or {}
 		table.insert(self.hooks[script], callback)
@@ -157,7 +199,7 @@ function Wow.new()
 	function methods:GetVerticalScrollRange()
 		return math.max(0, self.scrollChild:GetHeight() - self:GetHeight())
 	end
-	function methods:CreateFontString() return frame("FontString", nil, self) end
+	function methods:CreateFontString(name) return frame("FontString", name, self) end
 	function methods:CreateTexture(name, layer)
 		local texture = frame("Texture", name, self)
 		texture.layer = layer
@@ -216,6 +258,7 @@ function Wow.new()
 	function methods:IsEnabled() return self.enabled end
 	function methods:Enable() self.enabled = true end
 	function methods:Disable() self.enabled = false end
+	function methods:SetEnabled(value) self.enabled = value end
 	function methods:GetSelectedIndex() return self.selectedIndex end
 	function methods:GetMaxLetters() return self.maxLetters or 0 end
 	function methods:GetMaxBytes() return self.maxBytes or 0 end
@@ -241,6 +284,8 @@ function Wow.new()
 	function methods:SetAutoFocus(value) self.autoFocus = value end
 	function methods:SetMaxLetters(value) self.maxLetters = value end
 	function methods:SetupMenu(callback)
+		self.menuCallback = callback
+		self.menuGenerator = callback
 		self.menu = {}
 		local root = {}
 		function root:CreateTitle() end
@@ -291,6 +336,8 @@ function Wow.new()
 	function methods:SetBackdrop(value) self.backdrop = value end
 	function methods:SetClampedToScreen(value) self.clamped = value end
 	function methods:EnableMouse(value) self.mouse = value end
+	function methods:SetMotionScriptsWhileDisabled(value) self.motionScriptsWhileDisabled = value end
+	function methods:SetFrameStrata(value) self.frameStrata = value end
 	function methods:EnableMouseWheel(value) self.mouseWheel = value end
 	function methods:RegisterForDrag(...) self.dragButtons = { ... } end
 	function methods:SetJustifyH() end
@@ -338,6 +385,8 @@ function Wow.new()
 		},
 		InCombatLockdown = function() return world.combat or false end,
 		UnitLevel = function() return world.level or 60 end,
+		time = function() return 1800000000 + world.now end,
+		C_Secrets = { ShouldSpellAuraBeSecret = function() return false end },
 		UnitClass = function() return world.playerClass or "Druid", world.playerClassID or "DRUID" end,
 		UIErrorsFrame = {
 			AddMessage = function(_, message) world.errors[#world.errors + 1] = message end,

@@ -1,9 +1,10 @@
 local _, ns = ...
 local events = CreateFrame("Frame")
-local config
+local config, smart
 local inventory, listeners, expirations, requested = {}, {}, {}, {}
 local inventoryProblem, auraProblem
 local auraAvailable = false
+local auraIssues, auraSeen = {}, {}
 local inventoryDirty, auraDirty = false, false
 
 local function public(value)
@@ -15,7 +16,30 @@ local function number(value)
 end
 
 local function validIcon(value)
-	return number(value) and value > 0 and value % 1 == 0
+	return number(value) and value > 0 and value % 1 == 0 and value ~= 134400
+end
+
+local function chosenBuffIcon(option, id)
+	if option.lastFood ~= id then option.lastFoodIcon = nil end
+	option.lastFood = id
+	if not validIcon(option.lastFoodIcon) then option.lastFoodIcon = nil end
+	local ok, icon = pcall(C_Item.GetItemIconByID, id)
+	if ok and validIcon(icon) then option.lastFoodIcon = icon end
+	return option.lastFoodIcon
+end
+
+function ns.SmartFoodBuffEligible(kind, id)
+	if (kind ~= "food" and kind ~= "water") or not number(id) or not ns.FOOD_BUFFS[id] then return false end
+	-- Verified Nutritious Drink grant; restoration amounts are not in the normal catalogue.
+	if id == 249870 then return kind == "water" end
+	local item = ns.CONSUMABLES and ns.CONSUMABLES[id]
+	if not item or item[kind == "food" and "health" or "mana"] <= 0 then return false end
+	if item.health > 0 and item.mana > 0 then
+		local settings = DoctorsTitanExtensionsDB and DoctorsTitanExtensionsDB.smartConsumables
+		local combined = settings and settings.combined or "BOTH"
+		return combined == "BOTH" or combined == kind:upper()
+	end
+	return true
 end
 
 local function display(chosen)
@@ -60,6 +84,21 @@ function ns.InitializeFoodBuffs()
 		end
 	end
 	config.selected = order
+	if type(DoctorsTitanExtensionsDB.smartFoodBuffs) ~= "table" then DoctorsTitanExtensionsDB.smartFoodBuffs = {} end
+	smart = DoctorsTitanExtensionsDB.smartFoodBuffs
+	for _, kind in ipairs({ "food", "water" }) do
+		if type(smart[kind]) ~= "table" then smart[kind] = {} end
+		local option = smart[kind]
+		if type(option.enabled) ~= "boolean" then option.enabled = false end
+		if not number(option.selected) or not ns.FOOD_BUFFS[option.selected] then option.selected = nil end
+		-- Seed one compatible choice without enabling new behavior or deleting the legacy list.
+		if not smart.migrated and not option.selected then
+			for _, id in ipairs(order) do
+				if ns.SmartFoodBuffEligible(kind, id) then option.selected = id; break end
+			end
+		end
+	end
+	smart.migrated = true
 	display()
 	return config
 end
@@ -94,34 +133,48 @@ local function scanInventory()
 	return result
 end
 
-local function scanAuras()
-	local result, seen = {}, {}
-	if #config.selected == 0 then return result end
+local function auraExpiration(spell)
 	if not C_UnitAuras or not C_UnitAuras.GetPlayerAuraBySpellID then error("Player aura API unavailable.") end
-	for _, id in ipairs(config.selected) do
+	if not C_Secrets or not C_Secrets.ShouldSpellAuraBeSecret then error("Aura secrecy API unavailable.") end
+	local secret = C_Secrets.ShouldSpellAuraBeSecret(spell)
+	if not public(secret) or secret ~= false then error("Player aura data restricted.") end
+	local aura = C_UnitAuras.GetPlayerAuraBySpellID(spell)
+	if not public(aura) then error("Player aura data restricted.") end
+	if aura ~= nil then
+		if type(aura) ~= "table" or not number(aura.spellId) or aura.spellId ~= spell
+			or not number(aura.expirationTime) then
+			error("Player aura identity or expiration unavailable.")
+		end
+		if aura.expirationTime <= 0 then error("Food buff expiration unavailable.") end
+		return aura.expirationTime
+	end
+end
+
+local function scanAuras()
+	local result, seen, issues = {}, {}, {}
+	local ids = {}
+	for _, id in ipairs(config.selected) do ids[#ids + 1] = id end
+	for _, kind in ipairs({ "food", "water" }) do
+		if smart[kind].enabled and smart[kind].selected then ids[#ids + 1] = smart[kind].selected end
+	end
+	for _, id in ipairs(ids) do
 		local spell = ns.FOOD_BUFFS[id]
-		if not seen[spell] then
+		if spell and not seen[spell] then
 			seen[spell] = true
-			local aura = C_UnitAuras.GetPlayerAuraBySpellID(spell)
-			if not public(aura) then error("Player aura data restricted.") end
-			if aura ~= nil then
-				if type(aura) ~= "table" or not number(aura.spellId) or aura.spellId ~= spell
-					or not number(aura.expirationTime) then
-					error("Player aura identity or expiration unavailable.")
-				end
-				if aura.expirationTime <= 0 then error("Food buff expiration unavailable.") end
-				result[spell] = aura.expirationTime
-			end
+			local ok, expiration = pcall(auraExpiration, spell)
+			if ok then result[spell] = expiration else issues[spell] = true end
 		end
 	end
-	return result
+	return result, issues, seen
 end
 
 local function refreshAuras()
-	local ok, result = pcall(scanAuras)
-	auraAvailable = ok
-	expirations = ok and result or {}
-	auraProblem = not ok and "Food Buffs aura status unavailable; protected use is disabled." or nil
+	expirations, auraIssues, auraSeen = scanAuras()
+	auraAvailable = true
+	for _, id in ipairs(config.selected) do
+		if auraIssues[ns.FOOD_BUFFS[id]] then auraAvailable = false end
+	end
+	auraProblem = not auraAvailable and "Food Buffs aura status unavailable; protected use is disabled." or nil
 end
 
 local function refreshPending(silent)
@@ -180,6 +233,96 @@ function ns.FoodBuffSnapshot(immediate)
 		problem = inventoryProblem or auraProblem }
 end
 
+function ns.TitanFoodBuffSnapshot(kind, normal, immediate)
+	if not normal or (kind ~= "food" and kind ~= "water") then return normal end
+	if not config then ns.InitializeFoodBuffs() end
+	local option = smart and smart[kind]
+	if not option or not option.enabled then return normal end
+	if immediate then ns.RefreshFoodBuffs(true)
+	elseif inventoryDirty or auraDirty then refreshPending(true) end
+	local id = option.selected
+	local spell = id and ns.FOOD_BUFFS[id]
+	local item = id and inventory[id]
+	local remaining = spell and expirations[spell] and math.max(0, expirations[spell] - GetTime()) or 0
+	local known = spell ~= nil and auraSeen[spell] == true and not auraIssues[spell]
+	local state = {}
+	for key, value in pairs(normal) do state[key] = value end
+	state.smartBuff = true
+	state.buffCount = item and item.count or 0
+	state.normalCount, state.normalTotalCount = normal.count, normal.totalCount
+	state.remaining, state.auraAvailable = remaining, known
+	local reason
+	if not id then reason = "no buff consumable chosen"
+	elseif not ns.SmartFoodBuffEligible(kind, id) then reason = "chosen buff consumable is ineligible"
+	elseif inventoryDirty or inventoryProblem then reason = "buff inventory unavailable or pending"
+	elseif not item then reason = "chosen buff consumable is not in bags"
+	elseif not item.available then reason = "chosen buff consumable is unusable or item data unavailable"
+	elseif not known then reason = "chosen buff aura unavailable or restricted"
+	elseif remaining > 0 then reason = "chosen buff active"
+	elseif normal.enabled and not normal.pending and not normal.problem then
+		state.id, state.name, state.count = item.id, item.name, item.count
+		state.displayId = item.id
+		state.displayIcon = chosenBuffIcon(option, item.id)
+		state.buffStatus = "Chosen buff missing: using buff consumable."
+		return state
+	else reason = "normal restorative selection unavailable" end
+	if not known and normal.id and ns.FOOD_BUFFS[normal.id] then
+		state.id, state.count = nil, 0
+		reason = reason .. "; normal selection is a buff consumable, no safe consume action"
+	end
+	state.buffStatus = "Normal restorative fallback: " .. reason .. "."
+	return state
+end
+
+function ns.SetSmartFoodBuffEnabled(kind, value)
+	if not config then ns.InitializeFoodBuffs() end
+	if not smart or not smart[kind] or type(value) ~= "boolean" then return false end
+	smart[kind].enabled = value
+	ns.RefreshFoodBuffs()
+	return true
+end
+
+function ns.SmartFoodBuffEnabled(kind)
+	return smart and smart[kind] and smart[kind].enabled == true or false
+end
+
+function ns.SetSmartFoodBuffChoice(kind, id)
+	if not config then ns.InitializeFoodBuffs() end
+	if not smart or not smart[kind] or not ns.SmartFoodBuffEligible(kind, id) or InCombatLockdown() then return false end
+	ns.RefreshFoodBuffs(true)
+	if inventoryProblem or not inventory[id] or not inventory[id].available then return false end
+	smart[kind].selected = id
+	ns.RefreshFoodBuffs()
+	return true
+end
+
+function ns.SmartFoodBuffSettingsSnapshot(kind, immediate)
+	if immediate then ns.RefreshFoodBuffs(true) end
+	local option = smart and smart[kind]
+	if not option then return end
+	local ids = {}
+	for id, item in pairs(inventory) do
+		if item.available and ns.SmartFoodBuffEligible(kind, id) then ids[#ids + 1] = id end
+	end
+	table.sort(ids)
+	local rows = {}
+	for _, id in ipairs(ids) do
+		local item = inventory[id]
+		rows[#rows + 1] = { id = id, name = item.name, count = item.count }
+	end
+	local chosen = option.selected and inventory[option.selected]
+	local name = chosen and chosen.name
+	if option.selected and not name then
+		local ok, result = pcall(C_Item.GetItemInfo, option.selected)
+		if ok and public(result) and type(result) == "string" then name = result end
+	end
+	return { enabled = option.enabled, selected = option.selected, choices = rows,
+		name = name or (option.selected and ("item:" .. option.selected)),
+		count = chosen and chosen.count or 0,
+		problem = (inventoryDirty or InCombatLockdown()) and "Buff inventory unavailable or pending."
+			or inventoryProblem }
+end
+
 function ns.SetFoodBuffSelected(id, selected)
 	if not config or not ns.FOOD_BUFFS[id] or type(selected) ~= "boolean" then return false end
 	local pending = inventoryDirty or auraDirty
@@ -222,43 +365,8 @@ function ns.SetFoodBuffPrevention(value)
 	return true
 end
 
-local function menu(_, root)
-	ns.RefreshFoodBuffs(true)
-	root:CreateTitle("Food Buffs")
-	if not config then return end
-	root:CreateCheckbox("Prevent use while buffed", function() return config.preventWhileBuffed end,
-		function() ns.SetFoodBuffPrevention(not config.preventWhileBuffed) end)
-	root:CreateTitle("Selected foods (highest priority first)")
-	for index, id in ipairs(config.selected) do
-		local item = inventory[id]
-		local name = item and item.name or C_Item.GetItemInfo(id)
-		if not public(name) or type(name) ~= "string" then name = "item:" .. id end
-		local row = root:CreateButton(index .. ". " .. name .. " x" .. (item and item.count or 0))
-		row:CreateButton("Move up", function() ns.MoveFoodBuff(id, -1) end)
-		row:CreateButton("Move down", function() ns.MoveFoodBuff(id, 1) end)
-		row:CreateButton("Remove", function() ns.SetFoodBuffSelected(id, false) end)
-	end
-	root:CreateTitle("Add from bags (supported buff foods)")
-	local ids = {}
-	for id in pairs(inventory) do ids[#ids + 1] = id end
-	table.sort(ids)
-	for _, id in ipairs(ids) do
-		local item = inventory[id]
-		local function selected()
-			for _, current in ipairs(config.selected) do if current == id then return true end end
-			return false
-		end
-		root:CreateCheckbox(item.name .. " x" .. item.count, selected,
-			function() ns.SetFoodBuffSelected(id, not selected()) end)
-	end
-	if #ids == 0 then root:CreateTitle("No supported buff foods in bags.") end
-	if InCombatLockdown() then root:CreateTitle("Inventory refresh pending until combat ends.") end
-	local state = ns.FoodBuffSnapshot()
-	if state.problem then root:CreateTitle(state.problem) end
-end
-
-function ns.ShowFoodBuffMenu(frame)
-	MenuUtil.CreateContextMenu(frame, menu)
+function ns.ShowFoodBuffMenu()
+	return ns.OpenSettingsTab("food")
 end
 
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",

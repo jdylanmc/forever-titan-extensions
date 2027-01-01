@@ -88,7 +88,9 @@ function Packages.new(saved, character)
 		end
 		return hook(object, method, callback)
 	end
-	env.SecureCmdOptionParse = function(expression) return expression:gsub("^%[nocombat%] ", "") end
+	env.SecureCmdOptionParse = function(expression)
+		return expression:gsub("^%b[]", ""):gsub("^%b[]", ""):gsub("^%s+", "")
+	end
 	env.GetActionInfo = function(action) return "macro", action end
 	env.C_ActionBar = { GetActionTexture = function() return 999 end }
 	env.ActionBarButtonEventsFrame = { frames = {}, RegisterFrame = function() end }

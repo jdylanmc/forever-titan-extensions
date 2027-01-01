@@ -42,6 +42,34 @@ local function setup(deferredDatabase)
 end
 
 describe("Food Buffs event batching", function()
+	it("rejects persisted placeholders in both buff caches and preserves matching real artwork", function()
+		for _, icon in ipairs({
+			134400, "134400", "INV_Misc_QuestionMark",
+			"Interface\\Icons\\INV_Misc_QuestionMark", "interface\\icons\\inv_misc_questionmark.blp", 113932,
+		}) do
+			for _, response in ipairs({
+				function() return nil end, function() error("cold artwork") end,
+			}) do
+				local world, ns = setup(true)
+				world:load("ConsumableCatalog.lua")
+				local legacy = { selected = { 13932 }, lastFood = 13932, lastFoodIcon = icon }
+				local chosen = { enabled = true, selected = 13932, lastFood = 13932, lastFoodIcon = icon }
+				world.env.DoctorsTitanExtensionsDB = {
+					foodBuffs = legacy, smartFoodBuffs = { food = chosen, migrated = true },
+				}
+				world.env.C_Item.GetItemIconByID = response
+				local expected = icon == 113932 and icon or nil
+				local state = ns.FoodBuffSnapshot(true)
+				assert.equals(expected, state.displayIcon)
+				assert.equals(expected, legacy.lastFoodIcon)
+				state = ns.TitanFoodBuffSnapshot("food", { enabled = true, count = 0, totalCount = 0 }, true)
+				assert.equals(13932, state.id)
+				assert.equals(expected, state.displayIcon)
+				assert.equals(expected, chosen.lastFoodIcon)
+			end
+		end
+	end)
+
 	it("remembers a depleted choice and real icon across reload without reviving removed selections", function()
 		local world, ns = setup()
 		world.env.C_Item.GetItemIconByID = function(id) return id + 100000 end
@@ -252,13 +280,14 @@ describe("Food Buffs event batching", function()
 		assert.is_nil(world.events.scripts.OnUpdate)
 	end)
 
-	it("opens the inventory picker synchronously with current data and consumes the pending batch", function()
+	it("supplies current inventory synchronously to settings and consumes the pending batch", function()
 		local world, ns = setup()
+		world:load("ConsumableCatalog.lua")
 		local bags = world.inventoryPasses
 		world:carry({ [13935] = 6 })
 		world:event("ITEM_DATA_LOAD_RESULT", 13935, true)
-		ns.ShowFoodBuffMenu(world.env.UIParent)
-		assert.is_truthy(table.concat(world.menuLabels, "\n"):find("Food 13935 x6", 1, true))
+		local state = ns.SmartFoodBuffSettingsSnapshot("food", true)
+		assert.same({ { id = 13935, name = "Food 13935", count = 6 } }, state.choices)
 		assert.equals(bags + 1, world.inventoryPasses)
 		world:tick()
 		assert.equals(bags + 1, world.inventoryPasses)

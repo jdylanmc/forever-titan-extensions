@@ -10,7 +10,7 @@
     "version": "changeset version && node scripts/build-changelog.mjs",
     "changelog:build": "node scripts/build-changelog.mjs",
     "changelog:check": "node scripts/build-changelog.mjs --check",
-    "catalog:check": "node scripts/build-consumables.mjs --check",
+    "catalog:check": "node scripts/build-consumables.mjs --check && node scripts/build-bandages.mjs --check",
     "test": "busted",
     "test:compatibility": "node scripts/test-compatibility.mjs",
     "test:scripts": "node --test scripts/*.test.mjs",

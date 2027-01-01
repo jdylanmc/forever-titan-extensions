@@ -5,7 +5,7 @@ import test from "node:test";
 const root = new URL("../", import.meta.url);
 const read = file => readFileSync(new URL(file, root), "utf8");
 
-test("the package is independent and contains only the four utilities", () => {
+test("the package is independent and contains the existing utilities plus Raid Consumables and Raid Buffs", () => {
   const toc = read("DoctorsTitanExtensions.toc");
   assert.match(toc, /^## SavedVariables: DoctorsTitanExtensionsDB$/m);
   assert.match(toc, /^## SavedVariablesPerCharacter: DoctorsTitanExtensionsCharacterDB$/m);
@@ -14,9 +14,11 @@ test("the package is independent and contains only the four utilities", () => {
   assert.doesNotMatch(toc, /ForeverMacroManager|Dependencies:|RequiredDeps:|LoadOnDemand:/);
   const modules = toc.split(/\r?\n/).filter(line => line && !line.startsWith("#"));
   assert.deepEqual(modules, [
-    "Runtime.lua", "ConsumableCatalog.lua", "SmartConsumables.lua", "FoodBuffCatalog.lua",
-    "FoodBuffs.lua", "SpecGear.lua", "Settings.lua", "SmartTooltip.lua",
-    "SpecGearBroker.lua", "TitanConsumables.lua", "Changelog.lua",
+    "Runtime.lua", "ConsumableCatalog.lua", "BandageCatalog.lua", "Bandages.lua", "SmartConsumables.lua", "FoodBuffCatalog.lua",
+    "FoodBuffs.lua", "RaidConsumableCatalog.lua", "RaidConsumablePresets.lua", "RaidReagentCatalog.lua", "NativeTooltipColumns.lua",
+    "RaidConsumables.lua", "RaidBuffCatalog.lua", "RaidBuffs.lua", "RaidBuffsTooltip.lua",
+    "SpecGear.lua", "Settings.lua", "SmartTooltip.lua",
+    "SpecGearBroker.lua", "TitanConsumables.lua", "RaidConsumablesBroker.lua", "RaidBuffsBroker.lua", "Changelog.lua",
   ]);
   for (const module of modules) assert.ok(read(module).length);
   assert.deepEqual(readdirSync(root).filter(file => file.endsWith(".lua")).sort(), [...modules].sort());
