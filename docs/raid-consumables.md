@@ -31,6 +31,11 @@ Item names need not be loaded to count identified stacks.
 Character-bank reads follow the client's container contract: when
 `Enum.BagIndex.Bank` exists, read that regular bank and its bank bags; otherwise
 read purchased character-bank tabs. Never substitute an account-bank container.
+When `C_Bank.ShouldUsePlayerBagsInBank()` explicitly reports the player-bag
+layout, purchased but unequipped bank bags may have zero slots. They do not
+invalidate the other character-bank containers. At least one purchased
+container must have readable slots; an entirely unloaded bank retains its
+previous cache. Fixed-tab layouts still require every purchased tab to load.
 Regular bank bags follow `NUM_BAG_SLOTS + index`; explicit bank-bag enum entries
 are a fallback when that native constant is unavailable.
 `BANKFRAME_OPENED`, `PLAYERBANKSLOTS_CHANGED`, bank-bag and container updates
@@ -54,6 +59,9 @@ The public Forever enum describes character-bank tabs, while the
 exposes `Bank = -1`. Container selection uses the runtime enum, not an assumed
 client layout. The native character-total arguments are documented in the
 [Forever item API](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua).
+The [Forever bank frame](https://github.com/Ketho/wow-ui-source-forever/blob/28a0b3411eda620d36866662e04400b8d27cdd2f/Interface/AddOns/Blizzard_UIPanels_Game/Camelot/BankFrame.lua)
+uses purchased tab IDs and sums their container slots in the player-bag layout;
+it does not require each purchased bank bag to contain slots.
 Rumsey Rum Black Label uses verified item **21151**, maximum stack **10**.
 No additional account-bound Rumsey item ID has been verified; no name-based
 pooling or speculative variant IDs are added.

@@ -1,6 +1,142 @@
 local Packages = require("spec.support.packages")
+local tooltip = require("spec.support.native_tooltip")
+
+local function characterBankPackage(saved)
+	local world = Packages.new(nil, saved)
+	local env = world.env
+	env.Enum.BankType = { Character = 0, Account = 2 }
+	env.Enum.BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4,
+		ReagentBag = 5, Characterbanktab = -2 }
+	for index = 1, 9 do env.Enum.BagIndex["CharacterBankTab_" .. index] = index + 5 end
+	world.bags, world.counts, world.bankCounts = { [0] = { 21151 }, [6] = { 13511 }, [7] = {} },
+		{ [21151] = 10 }, { [13511] = 7 }
+	env.C_Bank = {
+		CanUseBank = function(kind) assert.equals(0, kind); return world.bankUsable ~= false end,
+		FetchPurchasedBankTabData = function(kind)
+			assert.equals(0, kind)
+			return { { ID = 6, bankType = 0 }, { ID = 7, bankType = 0 } }
+		end,
+		FetchNumPurchasedBankTabs = function(kind) assert.equals(0, kind); return 2 end,
+		ShouldUsePlayerBagsInBank = function() return world.playerBankBags end,
+	}
+	world.playerBankBags = true
+	env.C_Container.GetContainerItemCooldown = function() return 0, 0, 1 end
+	local info = env.C_Container.GetContainerItemInfo
+	env.C_Container.GetContainerItemInfo = function(bag, slot)
+		if bag >= 6 then
+			return { itemID = world.bags[bag][slot], stackCount = world.bankCounts[world.bags[bag][slot]],
+				isLocked = false }
+		end
+		return info(bag, slot)
+	end
+	env.C_Item.GetItemCount = function(id, includeBank, includeUses, includeReagents, includeAccount)
+		if includeBank then
+			assert.is_false(includeUses); assert.is_false(includeReagents); assert.is_false(includeAccount)
+		end
+		return (world.counts[id] or 0) + (includeBank and world.bankCounts[id] or 0)
+	end
+	local tip = tooltip(world)
+	local ns = world:loadPackage(".", "DoctorsTitanExtensions")
+	world:login()
+	tip:SetOwner(env.UIParent, "ANCHOR_BOTTOM")
+	tip:Show()
+	function world:hover()
+		tip:ClearLines()
+		self.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
+		return tip
+	end
+	return world, ns
+end
+
+local function stockRow(tip, id)
+	local names = { [13511] = "Flask of Distilled Wisdom", [21151] = "Rumsey Rum Black Label" }
+	for _, row in ipairs(tip.raidReadinessRows) do
+		if row.name.text:find(names[id], 1, true) or row.name.text:find("Item " .. id, 1, true) then return row end
+	end
+	error("Readiness row missing: " .. id)
+end
 
 describe("standalone package and persistence", function()
+	it("refreshes seven bank flasks despite an unequipped purchased bag after reopen and reload", function()
+		local saved = { raidConsumables = { enabled = false, itemStates = {
+			[13511] = "PRIMARY", [21151] = "PRIMARY", [20747] = "SECONDARY", [13454] = "OFF",
+		}, cache = { bank = { [13511] = 2, [21151] = 0 }, bankAt = 123 } } }
+		local world = characterBankPackage(saved)
+		local tip = world:hover()
+		assert.equals("0", stockRow(tip, 13511).bags.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", ""))
+		assert.equals("[2]", stockRow(tip, 13511).total.text)
+		assert.equals("10", stockRow(tip, 21151).bags.text)
+		assert.equals("[10]", stockRow(tip, 21151).total.text)
+		world:event("BANKFRAME_OPENED"); world:tick(0.2)
+		local observed = { stockRow(tip, 13511).total.text }
+		world:hover()
+		observed[#observed + 1] = stockRow(tip, 13511).total.text
+		world.bankCounts[13511] = 4
+		world:event("PLAYERBANKSLOTS_CHANGED"); world:tick(0.2)
+		observed[#observed + 1] = stockRow(tip, 13511).total.text
+		world.bankCounts[13511] = 7
+		world:event("BAG_CONTAINER_UPDATE"); world:tick(0.2)
+		observed[#observed + 1] = stockRow(tip, 13511).total.text
+		world:event("BANKFRAME_CLOSED"); world:tick(0.2)
+		local reload, nextNS = characterBankPackage(saved)
+		local nextTip = reload:hover()
+		observed[#observed + 1] = stockRow(nextTip, 13511).total.text
+		assert.is_false(nextNS.RaidConsumableSnapshot().bankFresh)
+		reload:event("BANKFRAME_OPENED"); reload:tick(0.2)
+		observed[#observed + 1] = stockRow(nextTip, 13511).total.text
+		assert.same({ "[7]", "[7]", "[4]", "[7]", "[7]", "[7]" }, observed)
+		assert.equals(7, saved.raidConsumables.cache.bank[13511])
+		assert.is_true(nextNS.RaidConsumableSnapshot().bankFresh)
+		assert.is_false(saved.raidConsumables.enabled)
+		assert.same({ [13511] = "PRIMARY", [21151] = "PRIMARY", [20747] = "SECONDARY", [13454] = "OFF" },
+			saved.raidConsumables.itemStates)
+		assert.is_nil(nextNS.RaidConsumableSnapshot().action)
+		local reads, slots = 0, reload.env.C_Container.GetContainerNumSlots
+		reload.env.C_Container.GetContainerNumSlots = function(bag)
+			reads = reads + 1
+			return slots(bag)
+		end
+		for _ = 1, 5 do reload:tick(0.2) end
+		assert.equals(0, reads)
+	end)
+	it("waits for player-bank bags to load before replacing a stale bank count", function()
+		local saved = { raidConsumables = { itemStates = { [13511] = "PRIMARY" },
+			cache = { bank = { [13511] = 2 }, bankAt = 123 } } }
+		local world, ns = characterBankPackage(saved)
+		world.bags[6] = {}
+		local tip = world:hover()
+		world:event("BANKFRAME_OPENED"); world:tick(0.2)
+		assert.equals("[2]", stockRow(tip, 13511).total.text)
+		assert.equals(123, saved.raidConsumables.cache.bankAt)
+		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+		world.bags[6] = { 13511 }
+		world:event("BAG_CONTAINER_UPDATE"); world:tick(0.2)
+		assert.equals("[7]", stockRow(tip, 13511).total.text)
+		assert.is_true(ns.RaidConsumableSnapshot().bankFresh)
+	end)
+	for _, mode in ipairs({ "false", "nil", "secret", "error", "absent" }) do
+		it("retains bank cache when zero-slot purchased bags have " .. mode .. " player-bag support", function()
+			local saved = { raidConsumables = { itemStates = { [13511] = "PRIMARY" },
+				cache = { bank = { [13511] = 2 }, bankAt = 123 } } }
+			local world, ns = characterBankPackage(saved)
+			local tip = world:hover()
+			world.playerBankBags = nil
+			if mode == "false" then
+				world.playerBankBags = false
+			elseif mode == "secret" then
+				world.playerBankBags = {}
+				world.secrets[world.playerBankBags] = true
+			elseif mode == "error" then
+				world.env.C_Bank.ShouldUsePlayerBagsInBank = function() error("Unavailable bank layout") end
+			elseif mode == "absent" then
+				world.env.C_Bank.ShouldUsePlayerBagsInBank = nil
+			end
+			world:event("BANKFRAME_OPENED"); world:tick(0.2)
+			assert.equals("[2]", stockRow(tip, 13511).total.text)
+			assert.equals(123, saved.raidConsumables.cache.bankAt)
+			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+		end)
+	end
 	it("keeps Doctor's bandage edits when an absent legacy owner returns on the next login", function()
 		local world = Packages.new({ legacyImported = true, smartConsumables = {
 			bandageEnabled = true, bandageTarget = "SELF", bandageIcon = "AUTO",
