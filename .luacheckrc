@@ -22,7 +22,7 @@ read_globals = {
 	"C_ActionBar", "ActionBarButtonEventsFrame", "SecureCmdOptionParse",
 	"EditMacro", "UnitLevel", "C_SkillInfo", "C_Map", "GetInstanceInfo",
 	"LibStub", "MenuUtil", "ShowMacroFrame",
-	"C_Bank", "C_Secrets", "time",
+	"C_Bank", "C_PlayerInteractionManager", "C_Secrets", "time",
 	"RegisterStateDriver", "Titan_G",
 	"C_SpecializationInfo", "C_EquipmentSet", "GetNumSpecGroups", "UnitCastingInfo", "UnitChannelInfo",
 	"DUAL_SPEC_PRIMARY", "DUAL_SPEC_SECONDARY",

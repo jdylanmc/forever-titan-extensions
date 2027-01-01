@@ -20,13 +20,16 @@ main tracker is off. Periodic secure-target tooltip redraws reuse that cache;
 idle 0.2-second updates do not rescan bags.
 `BAG_UPDATE`, `BAG_UPDATE_DELAYED` and item-data events refresh an open tooltip
 on the existing next-frame update; there is no inventory polling timer.
-The carried scan uses Forever's `Enum.BagIndex.Backpack`, `Bag_1` through `Bag_4`
+The carried action scan uses Forever's `Enum.BagIndex.Backpack`, `Bag_1` through `Bag_4`
 and `ReagentBag` (0–5), not character-bank tabs (6–14) or account-bank tabs
 (15–23). The existing equipped-bag constant remains a fallback if the enum is
 unavailable. An unloaded zero-slot backpack or partial item identity/stack data
-retains the previous character cache, not a new false zero. A never-read bank
+does not authorize consumption. A never-read bank
 remains `?`; opening an accessible character bank updates the bracketed total.
-Item names need not be loaded to count identified stacks.
+Displayed quantities come from native `C_Item.GetItemCount`, independently of
+slot metadata and loaded item names. Readable items continue updating when
+another item's metadata is incomplete. Unreadable current quantities show `?`,
+not an old cached positive number or an assumed zero.
 
 Character-bank reads follow the client's container contract: when
 `Enum.BagIndex.Bank` exists, read that regular bank and its bank bags; otherwise
@@ -35,21 +38,35 @@ When `C_Bank.ShouldUsePlayerBagsInBank()` explicitly reports the player-bag
 layout, purchased but unequipped bank bags may have zero slots. They do not
 invalidate the other character-bank containers. At least one purchased
 container must have readable slots; an entirely unloaded bank retains its
-previous cache. Fixed-tab layouts still require every purchased tab to load.
+previous cache without presenting it as live stock. Fixed-tab layouts still
+require every purchased tab to load.
 Regular bank bags follow `NUM_BAG_SLOTS + index`; explicit bank-bag enum entries
 are a fallback when that native constant is unavailable.
-`BANKFRAME_OPENED`, `PLAYERBANKSLOTS_CHANGED`, bank-bag and container updates
+Forever's `PLAYER_INTERACTION_MANAGER_FRAME_SHOW` / `_HIDE` events track Banker,
+CharacterBanker and AccountBanker interactions; unrelated interactions do not
+change bank state. Every inventory refresh, including explicit tooltip hover,
+checks native interaction state. A bank that becomes active after login or
+reload is recognized even if no bank-open event arrives. A readable closed
+interaction state invalidates live-bank readiness; unreadable interaction
+queries retain the event-derived state. Idle tooltip ticks do not poll it.
+Legacy `BANKFRAME_OPENED` / `_CLOSED` remain supported.
+`PLAYERBANKSLOTS_CHANGED`, bank-bag and container updates
 refresh the cache on the existing next-frame update, including deposits while
 tracking is off. Closed-bank events retain the last-known quantities across
 reload. Aura updates and idle hover ticks do not rescan the bank.
 
-A complete bank scan is checked per item against native
-`C_Item.GetItemCount(id, true, false, false, false)` minus the carried count.
-Uses, reagent-bank and account-bank counts are excluded. Restricted or
-contradictory results retain positive last-known quantities, not a new empty
-bank; a contradicted cached zero becomes unknown. An incomplete container
-retains the previous bank snapshot. No speculative Rumsey variant or name
-pooling is used.
+After validating the character-bank container layout, bank quantities come
+directly from `C_Item.GetItemCount(id, true, false, false, false)` minus native
+`C_Item.GetItemCount(id, false, false, false, false)`. Uses, reagent-bank and
+account-bank counts are excluded. Readable stacks establish a minimum quantity,
+not an exact total: native 30 with partial slot evidence 20 remains valid, but
+native 20 with readable stacks totaling 30 is a contradiction. Incomplete slot
+metadata cannot pin a quantity to an old cached value. A zero also requires
+complete slot evidence, so an unreadable bank cannot appear empty. Restricted, invalid or
+contradictory native quantities show `?` while the bank is open; the historical
+cache is preserved separately. With the bank closed, `~` marks last-seen bank
+stock and bracketed totals. Reopen the bank to verify them. Bank-only stock
+never authorizes consumption. No speculative variant or name pooling is used.
 
 Container identities, slot records and bag events are verified against
 the [Forever native container API](https://github.com/Gethe/wow-ui-source/blob/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac/Interface/AddOns/Blizzard_APIDocumentationGenerated/ContainerDocumentation.lua)
@@ -62,6 +79,10 @@ client layout. The native character-total arguments are documented in the
 The [Forever bank frame](https://github.com/Ketho/wow-ui-source-forever/blob/28a0b3411eda620d36866662e04400b8d27cdd2f/Interface/AddOns/Blizzard_UIPanels_Game/Camelot/BankFrame.lua)
 uses purchased tab IDs and sums their container slots in the player-bag layout;
 it does not require each purchased bank bag to contain slots.
+The [native interaction controller](https://github.com/Ketho/wow-ui-source-forever/blob/28a0b3411eda620d36866662e04400b8d27cdd2f/Interface/AddOns/Blizzard_UIPanels_Game/Shared/PlayerInteractionFrameManager.lua)
+dispatches bank visibility through interaction-manager events. The
+[shared bank frame](https://github.com/Ketho/wow-ui-source-forever/blob/28a0b3411eda620d36866662e04400b8d27cdd2f/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/BankFrameTemplates.lua)
+registers all three bank interaction types.
 Rumsey Rum Black Label uses verified item **21151**, maximum stack **10**.
 No additional account-bound Rumsey item ID has been verified; no name-based
 pooling or speculative variant IDs are added.

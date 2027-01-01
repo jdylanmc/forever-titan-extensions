@@ -2,9 +2,11 @@ local _, ns = ...
 local events = CreateFrame("Frame")
 local config, cache
 local listeners, carried, auraStates = {}, {}, {}
-local bankOpen, dirty, inventoryAvailable = false, false, false
-local bankDirty = false
+local bankOpen, dirty, inventoryAvailable = false, true, false
+local bankDirty, bankLayoutReady = false, false
 local bagFresh, bankFresh = false, false
+local liveBags, liveBank = {}, {}
+local bankContainers, bankEvidence, bankEvidenceComplete = {}, {}, false
 local revision = 0
 local presetDialog, presetText, presetPending, presetScroll, presetContent
 
@@ -15,6 +17,36 @@ end
 local function integer(value)
 	return public(value) and type(value) == "number" and value >= 0
 		and value < 10000000 and value % 1 == 0
+end
+
+local function bankInteraction(kind)
+	local types = Enum and Enum.PlayerInteractionType
+	return integer(kind) and types and (kind == types.Banker or kind == types.CharacterBanker
+		or kind == types.AccountBanker)
+end
+
+local function syncBankInteraction()
+	local api, types = C_PlayerInteractionManager, Enum and Enum.PlayerInteractionType
+	if not api or not api.IsInteractingWithNpcOfType or not types then return end
+	local checked, complete = false, true
+	for _, key in ipairs({ "Banker", "CharacterBanker", "AccountBanker" }) do
+		local kind = types[key]
+		if integer(kind) then
+			checked = true
+			local ok, interacting = pcall(api.IsInteractingWithNpcOfType, kind)
+			if ok and public(interacting) and type(interacting) == "boolean" then
+				if interacting then
+					if not bankOpen then bankOpen, bankDirty = true, true end
+					return
+				end
+			else complete = false end
+		elseif not public(kind) or kind ~= nil then
+			complete = false
+		end
+	end
+	if checked and complete then
+		bankOpen, bankFresh, bankDirty, bankLayoutReady = false, false, false, false
+	end
 end
 
 local function notify()
@@ -154,8 +186,8 @@ local function loadedUsable(id)
 	return integer(level) and minimum <= level and public(usable) and usable == true
 end
 
-local function scan(bags, actionable)
-	local counts, choices, discovered = {}, {}, {}
+local function scan(bags, actionable, evidence)
+	local counts, choices, discovered, complete = evidence or {}, {}, {}, true
 	for id in pairs(ns.RAID_CONSUMABLES) do counts[id] = 0 end
 	for _, bag in ipairs(bags) do
 		if not public(bag) or type(bag) ~= "number" or not integer(math.abs(bag)) then
@@ -165,36 +197,40 @@ local function scan(bags, actionable)
 		if not integer(slots) then error("Container slots unavailable.") end
 		if actionable and bag == 0 and slots == 0 then error("Backpack not loaded.") end
 		for slot = 1, slots do
-			local id = C_Container.GetContainerItemID(bag, slot)
-			if not public(id) or (id ~= nil and not integer(id)) then error("Item identity unavailable.") end
-			if id == nil then
-				local present = C_Container.HasContainerItem(bag, slot)
-				if not public(present) or present ~= false then error("Partial container item identity.") end
-			end
-			if id and ns.RAID_CONSUMABLES[id] then
-				local info = C_Container.GetContainerItemInfo(bag, slot)
-				if not public(info) or type(info) ~= "table" or not integer(info.itemID)
-					or info.itemID ~= id or not integer(info.stackCount) then
-					error("Partial item data; previous cache retained.")
+			-- Keep readable stacks as lower bounds even when another slot is unreadable.
+			local ok = pcall(function()
+				local id = C_Container.GetContainerItemID(bag, slot)
+				if not public(id) or (id ~= nil and not integer(id)) then error("Item identity unavailable.") end
+				if id == nil then
+					local present = C_Container.HasContainerItem(bag, slot)
+					if not public(present) or present ~= false then error("Partial container item identity.") end
 				end
-				counts[id] = (counts[id] or 0) + info.stackCount
-				if actionable or ns.RAID_CONSUMABLES[id].reagent then discovered[id] = true end
-				if actionable and not ns.RAID_CONSUMABLES[id].reagent and config.tracked[id]
-					and info.stackCount > 0 and public(info.isLocked) and info.isLocked == false
-					and loadedUsable(id) and not choices[id] then
-					local start, duration, enabled = C_Container.GetContainerItemCooldown(bag, slot)
-					local now = GetTime()
-					if public(start) and public(duration) and public(enabled) and public(now)
-						and type(start) == "number" and type(duration) == "number" and type(now) == "number"
-						and start >= 0 and duration >= 0 and enabled == 1
-						and (start == 0 or start + duration <= now) then
-						choices[id] = { id = id, bag = bag, slot = slot, count = info.stackCount }
+				if id and ns.RAID_CONSUMABLES[id] then
+					local info = C_Container.GetContainerItemInfo(bag, slot)
+					if not public(info) or type(info) ~= "table" or not integer(info.itemID)
+						or info.itemID ~= id or not integer(info.stackCount) then
+						error("Partial item data; previous cache retained.")
+					end
+					counts[id] = (counts[id] or 0) + info.stackCount
+					if actionable or ns.RAID_CONSUMABLES[id].reagent then discovered[id] = true end
+					if actionable and not ns.RAID_CONSUMABLES[id].reagent and config.tracked[id]
+						and info.stackCount > 0 and public(info.isLocked) and info.isLocked == false
+						and loadedUsable(id) and not choices[id] then
+						local start, duration, enabled = C_Container.GetContainerItemCooldown(bag, slot)
+						local now = GetTime()
+						if public(start) and public(duration) and public(enabled) and public(now)
+							and type(start) == "number" and type(duration) == "number" and type(now) == "number"
+							and start >= 0 and duration >= 0 and enabled == 1
+							and (start == 0 or start + duration <= now) then
+							choices[id] = { id = id, bag = bag, slot = slot, count = info.stackCount }
+						end
 					end
 				end
-			end
+			end)
+			if not ok then complete = false end
 		end
 	end
-	return counts, choices, discovered
+	return counts, choices, discovered, complete
 end
 
 local function carriedBags()
@@ -231,6 +267,7 @@ local function bankBags()
 			-- Regular bank bags follow the equipped bag slots; some clients expose stale bank-bag enums.
 			local bag = integer(NUM_BAG_SLOTS) and NUM_BAG_SLOTS + index or indexes["BankBag_" .. index]
 			if not integer(bag) or seen[bag] then error("Character bank bag identity unavailable.") end
+			if not integer(C_Container.GetContainerNumSlots(bag)) then error("Character bank bag not loaded.") end
 			bags[#bags + 1], seen[bag] = bag, true
 		end
 		return bags
@@ -275,16 +312,51 @@ local function bankBags()
 	return bags
 end
 
-local function updateBank(counts)
-	local complete = true
-	for id, count in pairs(counts) do
-		local ok, total = pcall(C_Item.GetItemCount, id, true, false, false, false)
-		local bagOK, bags = pcall(C_Item.GetItemCount, id, false, false, false, false)
-		if ok and bagOK and integer(total) and integer(bags) and total >= bags and total - bags == count then
+local function itemCount(id, includeBank)
+	local ok, count = pcall(C_Item.GetItemCount, id, includeBank, false, false, false)
+	if ok and integer(count) then return count end
+end
+
+local function updateBags(scanned, choices, complete)
+	liveBags, bagFresh = {}, false
+	local ok, slots = pcall(C_Container.GetContainerNumSlots, 0)
+	if not ok or not integer(slots) or slots == 0 then return end
+	bagFresh = true
+	for id in pairs(ns.RAID_CONSUMABLES) do
+		local count = itemCount(id, false)
+		if count ~= nil and (count < (scanned[id] or 0) or count == 0 and not complete) then count = nil end
+		liveBags[id] = count
+		if count ~= nil then
+			cache.bags[id] = count
+			if count > 0 then config.discovered[id] = true end
+		else bagFresh = false end
+		-- Slot metadata authorizes use, but never overrides the native quantity.
+		if choices and (count == nil or scanned[id] ~= count) then choices[id] = nil end
+	end
+	if bagFresh then cache.bagsAt = time() end
+end
+
+local function updateBank(refreshEvidence)
+	local complete, observed = true, {}
+	for id in pairs(ns.RAID_CONSUMABLES) do
+		local total, bags = itemCount(id, true), liveBags[id]
+		if total ~= nil and bags ~= nil and total >= bags then observed[id] = total - bags end
+		if observed[id] ~= liveBank[id] then refreshEvidence = true end
+	end
+	if refreshEvidence then
+		bankEvidence = {}
+		local ok, _, _, _, scanned = pcall(scan, bankContainers, false, bankEvidence)
+		bankEvidenceComplete = ok and scanned == true
+	end
+	liveBank = {}
+	for id, item in pairs(ns.RAID_CONSUMABLES) do
+		local count = observed[id]
+		if count ~= nil and count >= (bankEvidence[id] or 0)
+			and (count > 0 or bankEvidenceComplete) then
 			cache.bank[id] = count
+			liveBank[id] = count
+			if count > 0 and item.reagent then config.discovered[id] = true end
 		else
-			-- A readable container can still be incomplete or the wrong bank. Never cache a false zero.
-			if cache.bank[id] == 0 then cache.bank[id] = nil end
 			complete = false
 		end
 	end
@@ -325,26 +397,39 @@ end
 
 function ns.RefreshRaidConsumables(silent, eventDriven)
 	if not ns.InitializeRaidConsumables() then return end
+	syncBankInteraction()
 	dirty = false
 	carried, inventoryAvailable, bagFresh = {}, false, false
+	local scanned, choices, scanComplete = {}, nil, false
 	if not InCombatLockdown() then
-		local ok, counts, choices, discovered = pcall(function() return scan(carriedBags(), true) end)
+		local ok, _, selections, _, complete = pcall(function() return scan(carriedBags(), true, scanned) end)
 		if ok then
-			cache.bags, cache.bagsAt = counts, time()
-			for id in pairs(discovered) do config.discovered[id] = true end
-			carried, inventoryAvailable, bagFresh = choices, true, true
-		end
-		if bankOpen and (bankDirty or not eventDriven) then
-			bankDirty, bankFresh = false, false
-			local bankOK, bankCounts, _, bankDiscovered = pcall(function() return scan(bankBags(), false) end)
-			if bankOK then
-				bankFresh = updateBank(bankCounts)
-				if bankFresh then cache.bankAt = time() end
-				for id in pairs(bankDiscovered) do config.discovered[id] = true end
+			scanComplete = complete == true
+			if scanComplete then
+				choices = selections
+				carried, inventoryAvailable = selections, true
 			end
 		end
 	else
-		bankFresh = false
+		local ok, _, _, _, complete = pcall(function() return scan(carriedBags(), false, scanned) end)
+		scanComplete = ok and complete == true
+	end
+	updateBags(scanned, choices, scanComplete)
+	if not InCombatLockdown() then
+		if bankOpen then
+			local refreshEvidence = bankDirty or not eventDriven
+			if refreshEvidence then
+				bankDirty = false
+				local ok, bags = pcall(bankBags)
+				bankLayoutReady, bankContainers = ok, ok and bags or {}
+			end
+			bankFresh = false
+			if bankLayoutReady then bankFresh = updateBank(refreshEvidence)
+			else liveBank = {} end
+			if bankFresh then cache.bankAt = time() end
+		end
+	else
+		bankFresh, bankLayoutReady, liveBank = false, false, {}
 	end
 	refreshAuras()
 	if not silent then notify() end
@@ -355,7 +440,7 @@ function ns.RaidConsumableSnapshot(immediate)
 	if not config then return end
 	refreshAuras()
 	local state = { enabled = config.enabled, clickToUse = config.clickToUse, goals = {}, total = 0, active = 0, unknown = 0,
-		inventoryAvailable = inventoryAvailable, bags = cache.bags, bank = cache.bank,
+		inventoryAvailable = inventoryAvailable, bags = liveBags, bank = bankOpen and liveBank or cache.bank,
 		bagsAt = cache.bagsAt, bankAt = cache.bankAt, bagFresh = bagFresh, bankFresh = bankFresh,
 		bankOpen = bankOpen, tracked = config.tracked, itemStates = config.itemStates,
 		discovered = config.discovered, revision = revision }
@@ -664,7 +749,8 @@ function ns.AddRaidConsumableTooltip(tip, immediate)
 		entries[#entries + 1] = {
 			name = "|T" .. icon .. ":16:16|t " .. stockText(row.name, total, stack),
 			bags = stockText(count(row.bags), row.bags, stack),
-			total = "[" .. stockText(count(total), total, stack) .. "]",
+			total = "[" .. (total ~= nil and model.state and model.state.bankOpen == false and "~" or "")
+				.. stockText(count(total), total, stack) .. "]",
 		}
 	end
 	if not other then
@@ -770,11 +856,20 @@ for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE", 
 if Enum and Enum.BagIndex and Enum.BagIndex.Bank ~= nil then
 	events:RegisterEvent("PLAYERBANKBAGSLOTS_CHANGED")
 end
+if Enum and Enum.PlayerInteractionType then
+	events:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+	events:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
+end
 events:SetScript("OnEvent", function(_, event, unit)
+	if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+		if not bankInteraction(unit) then return end
+		event = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and "BANKFRAME_OPENED" or "BANKFRAME_CLOSED"
+	end
 	if event == "PLAYER_REGEN_DISABLED" then ns.ConfirmRaidConsumablePreset(false) end
 	if event == "UNIT_AURA" and (not public(unit) or unit ~= "player") then return end
 	if event == "BANKFRAME_OPENED" then bankOpen, bankDirty = true, true
-	elseif event == "BANKFRAME_CLOSED" then bankOpen, bankFresh, bankDirty = false, false, false
+	elseif event == "BANKFRAME_CLOSED" then
+		bankOpen, bankFresh, bankDirty, bankLayoutReady = false, false, false, false
 	elseif bankOpen and (event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERBANKBAGSLOTS_CHANGED"
 		or event == "BANK_TABS_CHANGED" or event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED"
 		or event == "BAG_CONTAINER_UPDATE" or event == "GET_ITEM_INFO_RECEIVED"
