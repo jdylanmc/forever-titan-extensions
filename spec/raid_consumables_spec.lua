@@ -37,8 +37,13 @@ local function setup(saved, broker, beforeBroker, includeEndgame)
 		for bag, contents in pairs(world.bags) do
 			if bag <= 5 or includeBank and bag == 6 then
 				for _, item in ipairs(contents) do
-					if item == id then count = count + (bag == 6 and world.bankCounts[id]
-						or world.items[id] and world.items[id].count or 0) end
+					if item == id then
+						local amount
+						if bag == 6 then amount = world.bankCounts[id]
+						else amount = world.items[id] and world.items[id].count end
+						if amount == nil then return nil end
+						count = count + amount
+					end
 				end
 			end
 		end
@@ -197,7 +202,7 @@ local function assertCounts(tip, index, bags, total)
 	local row = tip.raidReadinessRows[index - 1]
 	assert.is_truthy(row)
 	assert.equals(bags, row.bags.text)
-	assert.equals(total, row.total.text)
+	assert.equals(total, row.total.text:gsub("^%[~", "["))
 end
 
 describe("Raid Consumables three-state choices", function()
@@ -381,9 +386,9 @@ describe("Raid Consumables hover sections", function()
 		for index, row in ipairs(model.rows) do
 			if row.id == 13452 then
 				assert.equals("|cffff00000|r", tip.raidReadinessRows[index].bags.text)
-				assert.equals("[8]", tip.raidReadinessRows[index].total.text)
+				assert.equals("[~8]", tip.raidReadinessRows[index].total.text)
 			elseif row.id == 250351 then
-				assert.equals("[7]", tip.raidReadinessRows[index].total.text)
+				assert.equals("[~7]", tip.raidReadinessRows[index].total.text)
 			end
 		end
 		world:add(13452, 3); world:add(13452, 8, 6); world:add(250351, 5, 6)
@@ -486,10 +491,10 @@ describe("Raid Consumables hover sections", function()
 		local raid, other = tip.raidReadinessRows[1], tip.raidReadinessRows[2]
 		assert.equals("|T133970:16:16|t |cff00ff00Item 13511|r", raid.name.text)
 		assert.equals("|cff00ff0020|r", raid.bags.text)
-		assert.equals("[|cff00ff0020|r]", raid.total.text)
+		assert.equals("[~|cff00ff0020|r]", raid.total.text)
 		assert.equals("|T134721:16:16|t |cff59ffffItem 9179|r", other.name.text)
 		assert.equals("|cffb3b3005|r", other.bags.text)
-		assert.equals("[|cff59ffff40|r]", other.total.text)
+		assert.equals("[~|cff59ffff40|r]", other.total.text)
 		assert.equals(raid.name:GetLeft(), other.name:GetLeft())
 		assert.equals(raid.bags:GetRight(), other.bags:GetRight())
 		assert.equals(raid.total:GetRight(), other.total:GetRight())
@@ -508,7 +513,7 @@ describe("Raid Consumables hover sections", function()
 			if row.name.text:find("Item 9179", 1, true) then moved = row end
 		end
 		assert.equals("|cffb3b3005|r", moved.bags.text)
-		assert.equals("[|cff59ffff40|r]", moved.total.text)
+		assert.equals("[~|cff59ffff40|r]", moved.total.text)
 		assert.is_true(ns.InitializeRaidConsumables().tracked[13511])
 		assert.is_nil(ns.InitializeRaidConsumables().tracked[9179])
 		tip:ClearLines()
@@ -728,18 +733,19 @@ describe("Raid Consumables goals and character cache", function()
 		assert.is_nil(other.InitializeRaidConsumables().discovered[787])
 	end)
 
-	it("does not persist partial discoveries or overwrite quantities on incomplete scans", function()
+	it("keeps readable native quantities independent of another item's incomplete metadata", function()
 		local world, ns = setup()
 		world:add(787, 3); world:add(13512, 2)
 		world.items[13512].count = nil
 		world:refresh()
-		assert.is_nil(ns.InitializeRaidConsumables().discovered[787])
+		assert.is_true(ns.InitializeRaidConsumables().discovered[787])
 		world.items[13512].count = 2
 		world:refresh()
 		assert.equals(3, ns.RaidConsumableSnapshot().bags[787])
 		world.items[787].count = nil
 		world:refresh()
-		assert.equals(3, ns.RaidConsumableSnapshot().bags[787])
+		assert.is_nil(ns.RaidConsumableSnapshot().bags[787])
+		assert.equals(3, ns.InitializeRaidConsumables().cache.bags[787])
 	end)
 
 	it("retains old cached choices and unsupported selected legacy items without inferring effects", function()
@@ -934,7 +940,7 @@ describe("Raid Consumables goals and character cache", function()
 			world.tabs = mode == "tabs" and {} or nil
 			world.bags[6] = mode == "stack" and { 13512 } or {}
 			local state = world:refresh()
-			assert.equals(9, state.bank[13512]); assert.equals(123, state.bankAt)
+			assert.is_nil(state.bank[13512]); assert.equals(123, state.bankAt)
 			assert.is_false(state.bankFresh)
 		end
 		assert.equals(9, ns.InitializeRaidConsumables().cache.bank[13512])
@@ -943,7 +949,7 @@ describe("Raid Consumables goals and character cache", function()
 	it("replaces previously seen bank contents with real empty counts only after a complete accessible scan", function()
 		local world = setup({ raidConsumables = { tracked = { [13512] = true },
 			cache = { bank = { [13512] = 9 }, bankAt = 123 } } })
-		world.bags[6] = { 17020 }; world.items[17020] = { count = 1 }
+		world.bags[6] = { 17020 }; world.bankCounts[17020] = 1
 		world:event("BANKFRAME_OPENED"); world:tick()
 		local state = world:refresh()
 		assert.equals(0, state.bank[13512]); assert.is_true(state.bankFresh)
@@ -959,7 +965,8 @@ describe("Raid Consumables goals and character cache", function()
 			world.items[13512].count = mode ~= "partial" and 2 or nil
 			local state = world:refresh()
 			assert.is_nil(state.action)
-			assert.equals(2, state.bags[13512])
+			if mode == "partial" then assert.is_nil(state.bags[13512])
+			else assert.equals(2, state.bags[13512]) end
 			if mode == "partial" then assert.is_false(state.bagFresh) end
 		end
 	end)
@@ -1035,7 +1042,18 @@ describe("Raid Consumables read-only readiness hover", function()
 			end
 			env.C_Item.GetItemCount = function(itemID, includeBank, includeUses, includeReagentBank, includeAccountBank)
 				assert.is_false(includeUses); assert.is_false(includeReagentBank); assert.is_false(includeAccountBank)
-				local count = world.items[itemID] and world.items[itemID].count or 0
+				local count = 0
+				for bag, contents in pairs(world.bags) do
+					if bag >= 0 and bag <= 5 then
+						for _, item in ipairs(contents) do
+							if item == itemID then
+								local amount = world.items[itemID] and world.items[itemID].count
+								if amount == nil then return nil end
+								count = count + amount
+							end
+						end
+					end
+				end
 				if includeBank then
 					for _, contents in pairs(world.characterBank) do
 						for _, item in ipairs(contents) do
@@ -1113,7 +1131,7 @@ describe("Raid Consumables read-only readiness hover", function()
 			world.bankIncomplete = true
 			world.characterBank[-1] = {}
 			world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
-			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
 			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
 			world:event("BANKFRAME_CLOSED"); world:tick()
 			local reload, nextNS = setup(world.env.DoctorsTitanExtensionsCharacterDB)
@@ -1152,10 +1170,10 @@ describe("Raid Consumables read-only readiness hover", function()
 			world:event("BANKFRAME_OPENED"); world:tick()
 			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
 			assert.equals(8, ns.RaidConsumableSnapshot().bank[13512])
-			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
+			assert.is_true(ns.RaidConsumableSnapshot().bankFresh)
 			ns.InitializeRaidConsumables().cache.bank[21151] = 0
 			world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
-			assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
 		end)
 
 		it("retains individual bank quantities for restricted native counts without blocking other item updates", function()
@@ -1168,7 +1186,8 @@ describe("Raid Consumables read-only readiness hover", function()
 				return count(id, ...)
 			end
 			world:event("BANKFRAME_OPENED"); world:tick()
-			assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+			assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
+			assert.equals(17, ns.InitializeRaidConsumables().cache.bank[21151])
 			assert.equals(8, ns.RaidConsumableSnapshot().bank[13512])
 			assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
 		end)
@@ -1184,7 +1203,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		end
 		world:event("BANKFRAME_OPENED"); world:tick()
 		assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
-		assert.equals(6, ns.RaidConsumableSnapshot().bank[13512])
+		assert.is_nil(ns.RaidConsumableSnapshot().bank[13512])
+		assert.equals(6, ns.InitializeRaidConsumables().cache.bank[13512])
 		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
 		world.env.C_Container.GetContainerNumSlots = slots
 		world.characterBank[-1] = { { id = 21151, count = 10 }, { id = 21151, count = 7 } }
@@ -1198,7 +1218,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		end
 		world.characterBank[-1] = {}
 		world:event("PLAYERBANKSLOTS_CHANGED"); world:tick()
-		assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+		assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
 		assert.equals(6, ns.RaidConsumableSnapshot().bank[13512])
 		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
 	end)
@@ -1210,7 +1230,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		world.tabs = { { ID = 15 } }
 		world:add(21151, 90, 15)
 		world:event("BANKFRAME_OPENED"); world:tick()
-		assert.equals(17, ns.RaidConsumableSnapshot().bank[21151])
+		assert.is_nil(ns.RaidConsumableSnapshot().bank[21151])
+		assert.equals(17, ns.InitializeRaidConsumables().cache.bank[21151])
 		assert.is_false(ns.RaidConsumableSnapshot().bankFresh)
 	end)
 
@@ -1234,7 +1255,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		overlay:Fire("OnEnter")
 		assert.equals(192, reads)
 		assert.equals("20", rumRow(tip).bags.text)
-		assert.equals("[27]", rumRow(tip).total.text)
+		assert.equals("[~27]", rumRow(tip).total.text)
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 		reads = 0
 		world.auras[25804] = { spellId = 25804, expirationTime = 50 }
@@ -1246,19 +1267,19 @@ describe("Raid Consumables read-only readiness hover", function()
 		overlay:Fire("OnEnter", false)
 		assert.equals(192, reads)
 		assert.equals("10", rumRow(tip).bags.text)
-		assert.equals("[17]", rumRow(tip).total.text)
+		assert.equals("[~17]", rumRow(tip).total.text)
 		reads = 0
 		world.items[21151].count = 10
 		world:event("BAG_UPDATE", 0); world:tick(0.2)
 		assert.equals(192, reads)
 		assert.equals("20", rumRow(tip).bags.text)
-		assert.equals("[27]", rumRow(tip).total.text)
+		assert.equals("[~27]", rumRow(tip).total.text)
 		reads = 0
 		world.items[21151].count = 4
 		world:event("BAG_UPDATE_DELAYED"); world:tick(0.2)
 		assert.equals(192, reads)
 		assert.equals("8", rumRow(tip).bags.text)
-		assert.equals("[15]", rumRow(tip).total.text)
+		assert.equals("[~15]", rumRow(tip).total.text)
 		reads = 0
 		for _ = 1, 5 do world:tick(0.2) end
 		assert.equals(0, reads)
@@ -1295,12 +1316,12 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_true(ns.RaidConsumableSnapshot().bagFresh)
 		world.items[21151].count = nil
 		world:event("BAG_UPDATE_DELAYED"); world:tick(0.2)
-		assert.equals("4", rumRow(tip).bags.text)
+		assert.equals("?", rumRow(tip).bags.text)
 		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
 		reads = 0
 		for _ = 1, 5 do world:tick(0.2) end
 		assert.equals(0, reads)
-		assert.equals("4", rumRow(tip).bags.text)
+		assert.equals("?", rumRow(tip).bags.text)
 	end)
 
 	it("redraws accessible bank events from the single refreshed scan on an off broker hover", function()
@@ -1343,7 +1364,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		world:add(21151, 10, 0); world:add(21151, 10, 4)
 		broker.OnTooltipShow(tip)
 		assert.equals("20", rumRow(tip).bags.text)
-		assert.equals("[27]", rumRow(tip).total.text)
+		assert.equals("[~27]", rumRow(tip).total.text)
 		assert.equals("off", broker.text)
 		assert.is_false(ns.RaidConsumableSnapshot().enabled)
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
@@ -1379,7 +1400,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		local tip = tooltip(world)
 		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
 		assert.equals("20", rumRow(tip).bags.text)
-		assert.equals("[25]", rumRow(tip).total.text)
+		assert.equals("[~25]", rumRow(tip).total.text)
 		assert.is_true(ns.RaidConsumableSnapshot().bagFresh)
 	end)
 
@@ -1395,18 +1416,18 @@ describe("Raid Consumables read-only readiness hover", function()
 		local tip = tooltip(world)
 		world.objects.DoctorsRaidConsumables.OnTooltipShow(tip)
 		tip:Show()
-		assert.equals("20", rumRow(tip).bags.text)
-		assert.equals("[25]", rumRow(tip).total.text)
+		assert.equals("?", rumRow(tip).bags.text)
+		assert.equals("[?]", rumRow(tip).total.text)
 		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
 		world.env.C_Container.GetContainerNumSlots = slots
 		world.items[21151].count = nil
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assert.equals("20", rumRow(tip).bags.text)
+		assert.equals("?", rumRow(tip).bags.text)
 		assert.is_false(ns.RaidConsumableSnapshot().bagFresh)
 		world.items[21151].count = 10
 		world:event("ITEM_DATA_LOAD_RESULT", 21151, true); world:tick()
 		assert.equals("20", rumRow(tip).bags.text)
-		assert.equals("[25]", rumRow(tip).total.text)
+		assert.equals("[~25]", rumRow(tip).total.text)
 		assert.is_true(ns.RaidConsumableSnapshot().bagFresh)
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 	end)
@@ -1713,7 +1734,7 @@ describe("Raid Consumables read-only readiness hover", function()
 			local tip = tooltip(world)
 			ns.AddRaidConsumableTooltip(tip)
 			assert.equals("|T134400:16:16|t Runes", tip.raidReadinessRows[1].name.text)
-			assertCounts(tip, 2, "|cffb3b3005|r", "[?]")
+			assertCounts(tip, 2, "|cffff00000|r", "[?]")
 			assert.is_nil(ns.RaidConsumableReadiness().rows[1].bank)
 		end
 	end)
@@ -1862,8 +1883,8 @@ describe("Raid Consumables read-only readiness hover", function()
 		for _, stack in ipairs({ 0, -1, 1.5, "20", secret }) do
 			world.stacks = { [13511] = stack }
 			ns.AddRaidConsumableTooltip(tip)
-			assertCounts(tip, 2, "3", "[?]")
-			assertCounts(tip, 3, "?", "[?]")
+			assertCounts(tip, 2, "|cffff00000|r", "[?]")
+			assertCounts(tip, 3, "|cffff00000|r", "[?]")
 		end
 	end)
 
@@ -2005,7 +2026,7 @@ describe("Raid Consumables read-only readiness hover", function()
 		assert.is_false(model.state.enabled)
 	end)
 
-	it("renders a title, personal sections and three-column rows, with plain cached counts and live off updates", function()
+	it("renders personal sections with marked last-seen totals and live off updates", function()
 		local world, ns = setup()
 		specialization(world, "Restoration", "HEALER")
 		world.loading = true
@@ -2037,18 +2058,18 @@ describe("Raid Consumables read-only readiness hover", function()
 			assert.equals("|T134400:16:16|t " .. model.rows[index].name, label)
 			local bags = row.bags.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
 			local total = row.total.text:gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", "")
-			assert.matches("^%d+$", bags); assert.matches("^%[%d+%]$", total)
-			assert.is_nil(row.name.text:match("[%[%]\n]")); assert.is_nil(row.total.text:match("~"))
+			assert.matches("^%d+$", bags); assert.matches("^%[~%d+%]$", total)
+			assert.is_nil(row.name.text:match("[%[%]\n]"))
 		end
 		world.items[13511].count = nil
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assertCounts(tip, 2, "2", "[7]")
+		assertCounts(tip, 2, "?", "[?]")
 		assert.is_nil(ns.RaidConsumableSnapshot().action)
 		assert.same({}, ns.InitializeRaidConsumables().tracked)
 		tip:Hide()
 		world.items[13511].count = 7
 		world:event("BAG_UPDATE_DELAYED"); world:tick()
-		assertCounts(tip, 2, "2", "[7]")
+		assertCounts(tip, 2, "?", "[?]")
 		tip.minimumWidth = 200
 		tip:Show(); tip:ClearLines(); tip:Hide()
 		assert.equals(200, tip.minimumWidth)
@@ -2085,13 +2106,13 @@ describe("Raid Consumables read-only readiness hover", function()
 		world.combat = true
 		local model = ns.RaidConsumableReadiness()
 		assert.equals(21151, model.rows[1].id)
-		assert.is_nil(model.rows[1].bags); assert.equals("unknown", model.rows[1].stock)
+		assert.equals(0, model.rows[1].bags); assert.equals("bank unknown", model.rows[1].stock)
 		assert.equals(13511, model.rows[2].id)
-		assert.equals(3, model.rows[2].bags); assert.is_nil(model.rows[2].bank)
+		assert.equals(0, model.rows[2].bags); assert.is_nil(model.rows[2].bank)
 		local tip = tooltip(world)
 		ns.AddRaidConsumableTooltip(tip)
-		assertCounts(tip, 2, "?", "[?]")
-		assertCounts(tip, 3, "3", "[?]")
+		assertCounts(tip, 2, "|cffff00000|r", "[?]")
+		assertCounts(tip, 3, "|cffff00000|r", "[?]")
 		world.combat = false
 		world:add(21151, 2)
 		ns.SetRaidConsumableClickToUse(true)
@@ -2200,7 +2221,7 @@ describe("Current-class raid reagent inventory", function()
 		local rows = nextNS.RaidConsumableReadiness().rows
 		local seed
 		for _, row in ipairs(rows) do if row.id == 17038 then seed = row end end
-		assert.equals(3, seed.bags); assert.equals(17, seed.bank)
+		assert.equals(0, seed.bags); assert.equals(17, seed.bank)
 		assert.equals("Other consumables", seed.section)
 		assert.is_false(nextNS.RaidConsumableSnapshot().bankFresh)
 	end)
